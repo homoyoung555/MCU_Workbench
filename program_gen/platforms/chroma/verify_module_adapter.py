@@ -44,7 +44,8 @@ def adapt_judge(plan: JudgePlan) -> RecipeModuleEmission:
             "",
         ))
     if fact.kind is JudgeMeasurementKind.FREQUENCY:
-        lines.append(f"  SET_TFTM_MODE({fact.pin}, SCHMITT_ON);")
+        if plan.dac_final is None:
+            lines.append(f"  SET_TFTM_MODE({fact.pin}, SCHMITT_ON);")
         lines.append(f'  DATALOG_MSG="{fact.alias}";')
         lines.append(
             f"  JUDGE_FREQ({fact.pin}, , , ,{_num(fact.low_limit)}{fact.unit}, "
@@ -52,13 +53,17 @@ def adapt_judge(plan: JudgePlan) -> RecipeModuleEmission:
         )
     else:
         operation = "V" if fact.kind is JudgeMeasurementKind.VOLTAGE else "I"
+        from program_gen.platforms.chroma.standard_trim_renderer import _ppmu_i_clamp, _parse_force_current
         if fact.kind is JudgeMeasurementKind.VOLTAGE:
+            magnitude, unit = _parse_force_current(fact.force)
+            clamp = _ppmu_i_clamp(magnitude, unit)
             lines.append(
-                f"  FORCE_I_PPMU({fact.pin}, {fact.force}, @2uA, ,6V, -2V ,3mS);"
+                f"  FORCE_I_PPMU({fact.pin}, {fact.force}, {clamp}, ,6V, -2V ,3mS);"
             )
         else:
+            clamp = _ppmu_i_clamp(fact.low_limit, fact.unit, fact.high_limit)
             lines.append(
-                f"  FORCE_V_PPMU({fact.pin}, {fact.force}, ,@2uA, , 2mS);"
+                f"  FORCE_V_PPMU({fact.pin}, {fact.force}, ,{clamp}, , 2mS);"
             )
         lines.append(f'  DATALOG_MSG="{fact.alias}";')
         lines.append(

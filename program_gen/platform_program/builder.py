@@ -158,7 +158,8 @@ class PlatformProgramBuilder:
                 if artifact.relative_path == f"{target.program_name}.prg" else artifact
                 for artifact in rendered.artifacts
             ))
-        return rendered
+        from program_gen.platform_program.chroma_pattern_names import shorten_pattern_names
+        return shorten_pattern_names(rendered)
 
 
 def _select_canonical_entries(canonical_schedule, schedule_entries):

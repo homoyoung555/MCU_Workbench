@@ -25,7 +25,8 @@ def adapt_build_map(plan: BuildMapPlan) -> RecipeModuleEmission:
             current_page = register.page
         target = f"REG_{register.register.upper()}[SOCKET]"
         if register.description:
-            lines.append(f"    //{register.description}")
+            lines.extend("    //" + line + (" //" if line.rstrip().endswith(chr(92)) else "")
+                         for line in register.description.splitlines())
         lines.append(f"    //Default = 0x{register.default_storage_word:08X}")
         terms = (
             f"({term.symbol}[SOCKET]<<{term.lsb})"

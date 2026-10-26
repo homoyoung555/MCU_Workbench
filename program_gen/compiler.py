@@ -441,26 +441,8 @@ class ProductCompiler:
             ))
             flow = flow.copy()
             flow["Recipe"] = ""
-        else:
-            blank_recipe = flow["Recipe"].isna() | flow["Recipe"].astype(str).str.strip().eq("")
-            active = ~flow.get("item", "").isna() & flow.get("item", "").astype(str).str.strip().ne("")
-            blank_indices = tuple(flow.index[blank_recipe & active])
-            if blank_indices:
-                column = list(flow.columns).index("Recipe") + 1
-                first = int(blank_indices[0]) + 2
-                diagnostics.append(Diagnostic(
-                    code="PF.RECIPE.MIGRATION_INCOMPLETE",
-                    severity="WARN",
-                    message=f"Recipe 迁移尚未完成：{len(blank_indices)} 行为空",
-                    provenance=_provenance(
-                        workbook,
-                        "FLOW",
-                        flow_sheet.cell(first, column).coordinate,
-                    ),
-                    remediation="在接入新版生成路径前补齐；旧母本缺少 Recipe 列仍按 legacy 语义生成",
-                    source="PREFLIGHT",
-                    category="G Recipe",
-                ))
+
+        # Defaults and typed plans own empty Recipe semantics; do not warn on blank cells.
 
         for index, record in flow.iterrows():
             if str(record.get("Recipe", "")).strip() and not pd.isna(record.get("Recipe")):
@@ -913,6 +895,8 @@ class ProductCompiler:
             diagnostics.append(_compiler_exception_diagnostic(workbook, exc))
             return _failed_compilation(workbook, diagnostics)
 
+        from program_gen.firmware_pin_checks import check_firmware_target_pins
+        diagnostics.extend(check_firmware_target_pins(workbook, firmware_test_plans))
         diagnostic_set = Diagnostics.from_iterable(diagnostics)
         cp_plans = MappingProxyType(dict(cp_plans))
         catalogs = ProductCatalogs(

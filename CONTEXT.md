@@ -573,6 +573,8 @@ Margin Export 与任何 FLOW type 都不存在隐式依赖；只有 Recipe 明�
 上述FREQ合同已于2026-08-30落地：正式母本`Clock_check_Test/HSI16`已填写`RP`，Product Compiler生成3个Plan/14个case，双平台Native Assembly/Renderer及Typed Kind Registry已闭合。HSE32的IOMUX角色解析为PD0，Adapter严格按“外部时钟→配置Pattern→TMU→撤销时钟”执行。14个配置资源当前均为显式STUB，只可用于结构/厂商语法验证，不能视为真实覆盖或发布输入。
 
 **ADC 测试族**：
+IOMUX 中 `ADC12_INn` 表示 ADC1/ADC2 共用管脚，`ADC123_INn` 表示 ADC1/ADC2/ADC3 共用管脚；各自展开到对应 ADC 的同号通道，仍拒绝与其他映射重复的通道。Native 计划、母本读取和双平台 legacy 读取必须使用相同归属规则，不能把 ADC123 当作单独的 ADC 外设。
+每个 ADC phase 的 CaptureSlot 数量由该 ADC sheet 分组实际配置决定，不固定为 22；通道必须从 CH0 连续排列，IOMUX 必须提供同一组通道的完整映射。数量是产品完整采集布局，不能因封装未引出管脚而删减。SRAM_CAPTURE 的 count 必须等于该 phase 的槽位数，width 仍为 16；双平台按同一个数量生成缓冲区、采集位数和解包循环。外部固件与 Pattern 的真实布局仍须由使用者确认一致，不能通过减少母本通道来掩盖资源不匹配。
 同一CP内连续的 `Adc_Test/ADC1` 与 `Adc_Test/ADC2` 两行合并为一个 Typed Kind `ADC_TEST`，共享一个Definition、Schedule和Bin；`ADC_TEST` 只表示业务种类和每phase固定的Power、Force、安全清理外壳，不再注册或默认使用同名深Recipe。平台无关Plan使用按母本顺序排列的 `AdcPhase[]`，每个phase由对应ADC sheet分组提供完整通道配置并保存自己的显式Effective Recipe：第一版只接受SWD数值路径 `SWD_CAPTURE-ADC_JUDGE`、KEIL SRAM数值路径 `RUN_SEQUENCE-SRAM_CAPTURE(...)-ADC_JUDGE`、KEIL数字比较路径 `RUN_SEQUENCE-JUDGE`。ADC1与ADC2各自执行一次完整的上电、通道Force、phase Recipe、安全清理及下电会话，二者不共享电源状态；未来新增ADC3时增加phase，不增加Typed Kind或拆分结果边界。每个phase必须保存从CH0到最大CH的完整固定 `CaptureSlot[]`，所有slot均按固定bit偏移解包，不得因封装未引出而压缩；已引出的外部Pin执行PPMU Force并判定，显式 `INT_*` 内部源不Force但可判定，未引出的外部Pin只占capture位置且不Force、不判定、不生成Datalog，限值取对应ADC sheet行。`ADC_TEST` 不绑定SWD协议，AdcPhase按其FLOW mode校验Recipe与协议variant一致；不得再通过 `UNIT/cap_cfg` 或Adapter item分支选择路径。
 
 **JUDGE 与 ADC_JUDGE 边界**：

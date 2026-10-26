@@ -474,7 +474,7 @@ class FlowRecipeTests(unittest.TestCase):
         self.assertIn("Recipe 语法非法", findings[0].message)
         self.assertIn("重复 FLOW 行身份", findings[1].message)
 
-    def test_preflight_summarizes_blank_recipe_migration_without_one_warning_per_row(self):
+    def test_preflight_leaves_blank_recipe_semantics_to_product_compiler(self):
         reader = _RecipeReader(
             [
                 (2, "CP1", "MRVDDD", "Verify", "VDDD", None),
@@ -485,9 +485,7 @@ class FlowRecipeTests(unittest.TestCase):
 
         check_flow_recipe(reader, findings)
 
-        self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0].severity, WARN)
-        self.assertIn("2 行为空", findings[0].message)
+        self.assertEqual(findings, [])
 
     def test_recipe_program_resolves_default_argument_trim_loop_and_dac_final_sources(self):
         flow = pd.DataFrame(

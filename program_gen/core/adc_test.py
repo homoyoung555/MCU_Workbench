@@ -37,7 +37,6 @@ from program_gen.flow_kinds import FlowOperation
 _ADC_RECIPE = ("SWD_CAPTURE", "ADC_JUDGE")
 _ADC_KEIL_SRAM_RECIPE = ("RUN_SEQUENCE", "SRAM_CAPTURE", "ADC_JUDGE")
 _ADC_KEIL_DIGITAL_RECIPE = ("RUN_SEQUENCE", "JUDGE")
-_SLOT_COUNT = 22
 _CODE_SCALE = 4096
 
 
@@ -71,7 +70,7 @@ class AdcPhaseKind(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class AdcCaptureContract:
-    slot_count: int = _SLOT_COUNT
+    slot_count: int
     word_width_bits: int = 16
     code_width_bits: int = 12
     upper_bits_must_be_zero: bool = True
@@ -117,6 +116,7 @@ class AdcPhase:
     reference_voltage: float
     capture_pin: str
     slots: tuple[AdcCaptureSlot, ...]
+    capture: AdcCaptureContract
     kind: AdcPhaseKind = AdcPhaseKind.SWD_CAPTURE
     effective_recipe: tuple[str, ...] = _ADC_RECIPE
     pattern_roles: tuple[AdcPatternRole, ...] = (
@@ -126,7 +126,6 @@ class AdcPhase:
     # Platform projection records the explicit external names by role.  Empty
     # keeps the historic adc_pattern_names() default intact.
     pattern_names: tuple[tuple[str, str], ...] = ()
-    capture: AdcCaptureContract = AdcCaptureContract()
     run_actions: tuple[LevelSequenceAction | SendCodeAction | WaitAction, ...] = ()
     sram_capture: SramCapturePlan | None = None
     digital_judge: DigitalCompareJudgePlan | None = None
@@ -256,19 +255,20 @@ def _compile_phase(
         raise AdcTestCompileError(
             "ADC.SHEET.GROUP_MISSING", operation.row, f"ADC sheet has no {adc_id} group"
         )
-    expected_channels = tuple(range(_SLOT_COUNT))
-    if tuple(channels) != expected_channels:
+    slot_count = len(channels)
+    expected_channels = tuple(range(slot_count))
+    if not slot_count or tuple(channels) != expected_channels:
         raise AdcTestCompileError(
             "ADC.SLOTS.NOT_CONTIGUOUS",
             operation.row,
-            f"{adc_id} requires exactly CH0..CH{_SLOT_COUNT - 1}; got {tuple(channels)!r}",
+            f"{adc_id} requires contiguous channels starting at CH0; got {tuple(channels)!r}",
         )
     if pins is None or tuple(pins) != expected_channels:
         actual = () if pins is None else tuple(pins)
         raise AdcTestCompileError(
             "ADC.IOMUX.NOT_CONTIGUOUS",
             operation.row,
-            f"IOMUX requires exactly {adc_id} IN0..IN{_SLOT_COUNT - 1}; got {actual!r}",
+            f"IOMUX requires exactly {adc_id} IN0..IN{slot_count - 1}; got {actual!r}",
         )
     power_profile = _required(record.get("Vcc"), operation.row, "Vcc").upper()
     voltage_key = power_profile.casefold().replace("_", " ")
@@ -337,12 +337,12 @@ def _compile_phase(
                     "ADC.SRAM_CAPTURE.INVALID", operation.row, str(exc)
                 ) from exc
             if (
-                sram_capture.layout.count != _SLOT_COUNT
+                sram_capture.layout.count != slot_count
                 or sram_capture.layout.width != 16
             ):
                 raise AdcTestCompileError(
                     "ADC.SRAM_CAPTURE.LAYOUT_MISMATCH", operation.row,
-                    "ADC SRAM_CAPTURE requires count=22 and width=16",
+                    f"ADC SRAM_CAPTURE requires count={slot_count} and width=16",
                 )
         else:
             kind = AdcPhaseKind.KEIL_DIGITAL_COMPARE
@@ -365,6 +365,7 @@ def _compile_phase(
         reference_voltage=reference_voltage,
         capture_pin=capture_pin,
         slots=slots,
+        capture=AdcCaptureContract(slot_count=slot_count),
         kind=kind,
         effective_recipe=recipe,
         pattern_roles=pattern_roles,
@@ -504,7 +505,8 @@ def _iomux_pin_map(iomux: pd.DataFrame, flow_row: int) -> Mapping[str, Mapping[i
             match = re.fullmatch(r"ADC(12|\d+)_IN(\d+)", token.strip(), re.IGNORECASE)
             if match is None:
                 continue
-            adc_ids = ("ADC1", "ADC2") if match.group(1) == "12" else (f"ADC{int(match.group(1))}",)
+            tag = match.group(1)
+            adc_ids = tuple(f"ADC{digit}" for digit in tag) if tag in ("12", "123") else (f"ADC{int(tag)}",)
             channel = int(match.group(2))
             for adc_id in adc_ids:
                 group = mapping.setdefault(adc_id, {})

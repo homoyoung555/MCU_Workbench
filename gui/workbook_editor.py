@@ -161,7 +161,7 @@ class WorkbookEditor:
             raise ValueError('母本版本不匹配，请重新载入')
         from gui.pattern_editor import validate_edits, pattern_items, patch_pattern_xml
         pattern_edits = validate_edits(self, [] if pattern_edits is None else pattern_edits)
-        edited_names = {entry['item'] for entry in pattern_edits}
+        edited_names = {entry.get('sourceItem', entry['item']) for entry in pattern_edits}
         edited_ranges = [(item['start'], item['end']) for item in pattern_items(self) if item['item'] in edited_names]
         mappings = self.trim_storage_mappings if trim_storage_mappings is None else [
             asdict(m) for m in parse_storage_mappings(trim_storage_mappings, "trimStorage")]

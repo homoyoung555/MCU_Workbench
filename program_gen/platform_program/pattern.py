@@ -98,22 +98,19 @@ class WorkspacePatternProducer:
             return content, ""
         clock = str(facts.clk_pin).strip()
         swd = str(facts.swd_pin).strip()
-        legacy_clock = "PA14"
-        if not clock or clock.casefold() == legacy_clock.casefold():
-            return content, ""
+        if not clock or not swd:
+            raise ValueError("PATTERN.VERSION.TRANSPORT_PINS_MISSING")
         text = content.decode("gbk", errors="strict")
+        # Only project the shared three-column FBIST transport contract. Single-pin
+        # triggers, compare patterns and arbitrary user headers retain their roles.
         pattern = re.compile(
-            rf"(\bHEADER\s*\r?\n(?:[ \t]*\r?\n)?[ \t]*)"
-            rf"{re.escape(legacy_clock)}"
-            rf"([ \t]*,[ \t]*{re.escape(swd)}[ \t]*,[ \t]*NRST[ \t]*;)"
+            r"(\bHEADER[ \t]*[\r\n]+[ \t]*)"
+            r"(?:PA14|PA11|PD8|PE5)[ \t]*,[ \t]*(?:PA13|PD9|PE3)[ \t]*,[ \t]*NRST[ \t]*;"
         )
-        projected, count = pattern.subn(rf"\g<1>{clock}\g<2>", text)
-        if count == 0:
+        projected, count = pattern.subn(lambda m: m.group(1) + f"{clock}, {swd}, NRST;", text)
+        if not count or projected == text:
             return content, ""
-        return (
-            projected.encode("gbk"),
-            f":header-clock:{legacy_clock}->{clock}",
-        )
+        return projected.encode("gbk"), f":header-transport:{clock},{swd},NRST"
 
     def write_region(self, pattern_name: str) -> PatternWriteRegion:
         suffix = ".pat" if (self._root / "pat_temp" / f"{pattern_name}.pat").is_file() else ".sd"
@@ -492,7 +489,7 @@ def _sram_capture_stub(requirement: ResourceRequirement, facts) -> ResourceReque
 class GeneratedPatternProducer:
     """Overlay generated pattern bundles on an optional fallback producer."""
 
-    def __init__(self, *results, fallback: PatternProducer | None = None) -> None:
+    def __init__(self, *results, fallback: PatternProducer | None = None, _facts=None) -> None:
         from program_gen.core.fbist_pattern_plan import (
             FbistPatternGenerationResult,
         )
@@ -522,6 +519,7 @@ class GeneratedPatternProducer:
                     )
                 self._by_name[artifact.pattern_name] = artifact
         self._fallback = fallback
+        self._facts = _facts
 
     @classmethod
     def from_compilation(
@@ -554,7 +552,7 @@ class GeneratedPatternProducer:
         bind_target = getattr(fallback, "for_target", None)
         if callable(bind_target):
             fallback = bind_target(facts)
-        return GeneratedPatternProducer(*self._results, fallback=fallback)
+        return GeneratedPatternProducer(*self._results, fallback=fallback, _facts=facts)
 
     def produce(self, requirement: ResourceRequirement) -> ResourceRequest:
         filename = Path(requirement.relative_path).name
@@ -566,12 +564,13 @@ class GeneratedPatternProducer:
             raise ValueError(
                 f"FBIST.PATTERN.MISSING: {requirement.logical_identity} -> {name}"
             )
+        content, projection = WorkspacePatternProducer(Path('.'), _facts=self._facts)._project_chroma_clock_header(artifact.content)
         return ResourceRequest(
             logical_identity=requirement.logical_identity,
             relative_path=requirement.relative_path,
-            content=artifact.content,
+            content=content,
             spec_identity=requirement.spec_identity,
-            source_identity=artifact.source_identity,
+            source_identity=artifact.source_identity + projection,
             purpose=requirement.purpose,
         )
 

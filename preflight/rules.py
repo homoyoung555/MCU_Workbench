@@ -474,15 +474,15 @@ def check_flow_recipe(reader, findings):
 
     rows = []
     indices = []
-    blank_cells = []
     for record in reader.row_values("FLOW", required):
         if record["item"].is_blank:
             continue
         recipe_cell = record["Recipe"]
         recipe_value = recipe_cell.value
         if recipe_cell.is_blank:
-            blank_cells.append(recipe_cell)
-            recipe_value = "JUDGE"  # structure-only placeholder during migration
+            # Structural placeholder only; ProductCompiler resolves defaults
+            # and diagnoses missing/invalid execution semantics.
+            recipe_value = "JUDGE"
         else:
             try:
                 parse_recipe(recipe_value)
@@ -496,13 +496,6 @@ def check_flow_recipe(reader, findings):
         rows.append({column: record[column].value for column in required})
         rows[-1]["Recipe"] = recipe_value
         indices.append(record["item"].row - 2)
-
-    if blank_cells:
-        findings.append(Finding(
-            "FLOW", blank_cells[0].coord, "G Recipe", WARN,
-            f"Recipe 迁移尚未完成：{len(blank_cells)} 行为空",
-            "在接入新版生成路径前补齐；旧母本缺少 Recipe 列仍会被结构检查阻断",
-        ))
 
     if not rows:
         return

@@ -615,7 +615,7 @@ def make_server(port=8765, session=None, *, empty=False, compiler_enabled=False)
             if not self.authenticated(): return self.reply(403, {'error':'页面会话失效，请刷新后恢复草稿'})
             if not self.server.compiler_enabled and urlsplit(self.path).path.startswith('/api/compiler/'):
                 return self.reply(403, {'error': 'V0.5 程序编译暂未开放'})
-            if self.path not in ('/api/assistant/confirm-knowledge', '/api/assistant/test', '/api/assistant/execute', '/api/assistant/clear', '/api/assistant/stage', '/api/assistant/settings', '/api/assistant/start', '/api/assistant/cancel', '/api/load','/api/check','/api/save','/api/save-draft','/api/flow-new-item','/api/storage-mapping','/api/trim-pattern','/api/fb-mapping','/api/pattern-targets','/api/item-preview','/api/recipe','/api/preview','/api/generate','/api/stop', '/api/scan/input', '/api/scan/config', '/api/scan/register', '/api/scan/pins', '/api/scan/start', '/api/scan/status', '/api/scan/targets', '/api/scan/link', '/api/swd/import', '/api/swd/material', '/api/swd/confirm', '/api/swd/save', '/api/swd/config', '/api/swd/generate', '/api/swd/targets', '/api/swd/link', '/api/swd/create', '/api/swd/cache', '/api/compiler/create', '/api/compiler/file', '/api/compiler/ready', '/api/compiler/start', '/api/compiler/discard', '/api/compiler/clear', '/api/hex/input', '/api/hex/start', '/api/hex/clear'):
+            if self.path not in ('/api/assistant/confirm-knowledge', '/api/assistant/test', '/api/assistant/execute', '/api/assistant/clear', '/api/assistant/stage', '/api/assistant/settings', '/api/assistant/start', '/api/assistant/cancel', '/api/load','/api/check','/api/save','/api/save-draft','/api/flow-new-item','/api/storage-mapping','/api/trim-pattern','/api/fb-mapping','/api/pattern-targets','/api/item-preview','/api/cell-check','/api/recipe','/api/preview','/api/generate','/api/stop', '/api/scan/input', '/api/scan/config', '/api/scan/register', '/api/scan/pins', '/api/scan/start', '/api/scan/status', '/api/scan/targets', '/api/scan/link', '/api/swd/import', '/api/swd/material', '/api/swd/confirm', '/api/swd/save', '/api/swd/config', '/api/swd/generate', '/api/swd/targets', '/api/swd/link', '/api/swd/create', '/api/swd/cache', '/api/compiler/create', '/api/compiler/file', '/api/compiler/ready', '/api/compiler/start', '/api/compiler/discard', '/api/compiler/clear', '/api/hex/input', '/api/hex/start', '/api/hex/clear'):
                 return self.reply(404,{'error':'未提供此操作'})
             guard = self.server.preview_guard if self.path == '/api/item-preview' else self.server.guard
             if not guard.acquire(blocking=False): return self.reply(409,{'error':'正在处理上一操作，请稍后重试'})
@@ -706,6 +706,9 @@ def make_server(port=8765, session=None, *, empty=False, compiler_enabled=False)
                     elif self.path=='/api/save': result=session.save(payload)
                     elif self.path=='/api/save-draft': result=session.save_draft(payload)
                     elif self.path=='/api/preview': result=session.preview(payload)
+                    elif self.path=='/api/cell-check':
+                        from gui.cell_check import check_cell
+                        result=check_cell(session, payload)
                     elif self.path=='/api/item-preview': result=session.item_preview(payload)
                     elif self.path=='/api/flow-new-item': result=session.new_flow_item(payload)
                     elif self.path=='/api/storage-mapping': result=session.storage_mapping(payload)

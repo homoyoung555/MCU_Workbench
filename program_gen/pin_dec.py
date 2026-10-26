@@ -56,24 +56,21 @@ def generate_pin_dec(plan: PinMapGenerationPlan) -> bytes:
     if plan.platform != "chroma":
         raise ValueError(f"PIN_DEC.PLATFORM: {plan.platform!r}")
     lines = ["DEC_MODE APAS;", "", f"PIN_LIST(CP_{plan.site_count}S)", "{"]
-    lines.append("   // Site = " + ":".join(str(i) for i in range(plan.site_count)))
-    lines.append("   // Pin Name     = Tester Channels = Pin No. = Type")
     name_width = max(len(pin.name) for pin in plan.pins)
-    channel_width = max(len(":".join(pin.channels)) for pin in plan.pins)
+    if plan.kp_channels: name_width = max(name_width, 2)
+    channel_rows = [pin.channels for pin in plan.pins] + ([plan.kp_channels] if plan.kp_channels else [])
+    site_widths = [max(len(str(i)), *(len(channels[i]) for channels in channel_rows)) for i in range(plan.site_count)]
+    def channels_text(channels):
+        return ":".join(value.rjust(width) for value, width in zip(channels, site_widths))
+    lines.append("   // Site = " + channels_text(tuple(str(i) for i in range(plan.site_count))))
+    lines.append("   // Pin Name = Tester Channels = Pin No. = Type")
     for pin in plan.pins:
-        channel = ":".join(pin.channels)
-        if pin.kind == "relay":
-            lines.append(
-                f"   {pin.name:<{name_width}} = {channel:<{channel_width}} =     = UR;"
-            )
-        else:
-            pin_type = "MLDPS" if pin.kind == "pwr" else "IO"
-            lines.append(
-                f"   {pin.name:<{name_width}} = {channel:<{channel_width}} = "
-                f"{pin.pin_no:>3} = {pin_type};"
-            )
+        channel = channels_text(pin.channels)
+        pin_type = "UR" if pin.kind == "relay" else "MLDPS" if pin.kind == "pwr" else "IO"
+        number = "" if pin.kind == "relay" else str(pin.pin_no)
+        lines.append(f"   {pin.name:<{name_width}} = {channel} = {number:>3} = {pin_type};")
     if plan.kp_channels:
-        lines.append(f"   KP = {':'.join(plan.kp_channels)} =   = UR;")
+        lines.append(f"   {'KP':<{name_width}} = {channels_text(plan.kp_channels)} = {'':>3} = UR;")
     lines.extend(("}", "", "PIN_GROUP", "{", "   // Group Name = Pin Names"))
     # IO_ALLPINS is a CRAFT-reserved group derived from all IO pin types.
     for name, members in (

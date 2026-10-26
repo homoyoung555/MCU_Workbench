@@ -19,7 +19,6 @@ FORMAL_MASTER_SHA256 = "EC90D9FF5D20CF96DB0A6CE78DCE961676AF77F36CE289BF8F64B8C7
 FORMAL_DIAGNOSTIC_CODES = Counter({
     "PF.CHAR.FULLWIDTH": 9,
     "PF.CHAR.OUTER_SPACE": 16,
-    "PF.RECIPE.MIGRATION_INCOMPLETE": 1,
     "EXPORT.USE_DEF.UNCONSUMED": 1,
 })
 
@@ -41,7 +40,7 @@ class ProductCompilerFormalMasterTests(unittest.TestCase):
         diagnostics = self.compilation.diagnostics
 
         self.assertEqual(len(diagnostics.errors), 0)
-        self.assertEqual(len(diagnostics.warnings), 27)
+        self.assertEqual(len(diagnostics.warnings), 26)
         self.assertEqual(
             Counter(item.code for item in diagnostics.items),
             FORMAL_DIAGNOSTIC_CODES,

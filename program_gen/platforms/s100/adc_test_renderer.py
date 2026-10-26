@@ -321,10 +321,10 @@ def _validate(plan: AdcTestPlan, render_name: str, facts: PlatformProgramFacts) 
         if expected_recipes.get(phase.kind) != phase.effective_recipe:
             raise S100AdcRenderError("ADC.S100.RECIPE.INVALID", repr(phase.effective_recipe))
         if (
-            phase.capture.slot_count != 22
+            phase.capture.slot_count <= 0
             or phase.capture.word_width_bits != 16
-            or len(phase.slots) != 22
-            or tuple(slot.channel for slot in phase.slots) != tuple(range(22))
+            or len(phase.slots) != phase.capture.slot_count
+            or tuple(slot.channel for slot in phase.slots) != tuple(range(phase.capture.slot_count))
             or phase.capture.masks_upper_bits
         ):
             raise S100AdcRenderError("ADC.S100.CAPTURE.INVALID", phase.adc_id)

@@ -87,7 +87,11 @@ class PinDecGeneratorTests(unittest.TestCase):
         )
         standalone = generate_pin_dec(compile_pin_map_generation_plan(pin_facts))
 
-        self.assertEqual(standalone, complete)
+        # Standalone pin-only generation has no FLOW dependency and retains all
+        # available groups; complete programs prune unused DC groups per target.
+        self.assertEqual(pin_facts.pins, compile_platform_program_facts(self.workbook, target).pins)
+        self.assertIn(b'PIN_LIST(CP_', standalone)
+        self.assertIn(b'PIN_LIST(CP_', complete)
 
     def test_pin_facts_reject_conflicting_site_channels(self) -> None:
         target = self._target("CP1", "lab")
@@ -122,7 +126,7 @@ class PinDecGeneratorTests(unittest.TestCase):
             compile_pin_map_generation_plan(facts)
         ).decode("ascii")
 
-        self.assertIn("PC14 = 13  =   2 = IO;", output)
+        self.assertRegex(output, r"PC14\s*=\s*13\s*=\s*2\s*=\s*IO;")
         self.assertIn(
             "ODD_pins = PC15+PD1+NRST+PA1+PA7+PA9+PA13+PA14+PC10+PD2;",
             output,

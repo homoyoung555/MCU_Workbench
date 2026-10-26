@@ -28,6 +28,26 @@ class PatternEditorTests(unittest.TestCase):
         book.close()
         self.editor = WorkbookEditor(buffer.getvalue(), 'fixture.xlsx')
 
+    def test_rename_item_replaces_original_and_keeps_source_rows(self):
+        entry={'sourceItem':'First','item':'Renamed','groups':[{'role':'trim mode','steps':[
+            {'sourceRow':2,'addr':'0000011','description':'2,new_field=1'},
+            {'sourceRow':3,'addr':'0000100','description':'2,trg=0'}]}]}
+        original_raw = self.editor.raw
+        raw=self.editor.apply(self.editor.sha256,[],pattern_edits=[entry])
+        items=pattern_items(WorkbookEditor(raw,'renamed.xlsx'))
+        self.assertEqual([i['item'] for i in items],['Renamed','Second'])
+        self.assertEqual(items[0]['groups'][0]['steps'][0]['addr'],'0000011')
+        self.assertEqual(items[0]['groups'][0]['steps'][0]['description'],'2,new_field=1')
+        self.assertEqual(self.editor.raw, original_raw)
+
+    def test_rename_cannot_overwrite_other_item_or_reuse_source(self):
+        entry={'sourceItem':'First','item':'Second','groups':[{'role':'trim mode','steps':[
+            {'sourceRow':2,'addr':'0000011','description':'2,trg=1'}]}]}
+        with self.assertRaises(ValueError):self.editor.apply(self.editor.sha256,[],pattern_edits=[entry])
+        entry['item']='NewA'
+        other={**entry,'item':'NewB'}
+        with self.assertRaises(ValueError):self.editor.apply(self.editor.sha256,[],pattern_edits=[entry,other])
+
     def test_ordered_repeat_address_roundtrip_preserves_other_zip_parts_and_merges(self):
         edits = [{'item': 'First', 'groups': [{'role': 'trim mode', 'steps': [
             {'sourceRow': 3, 'addr': '0100010', 'description': '2,trg=1'},

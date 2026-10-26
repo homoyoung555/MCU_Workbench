@@ -89,12 +89,13 @@ def _adc_channels(adc_num, real_pins):
         # 不变：斜杠 pin 在 ADC1 段出两个通道（原生 IN8 + 共享 IN15）、在 ADC2 段只出
         # 一个（共享 IN15）。同一物理 pin 的两通道 force/limit 相同（共用该行单一值）。
         for part in adc.split("/"):
-            m = re.match(r'ADC(12|\d)_IN(\d+)$', part.strip(), re.I)
+            m = re.match(r'ADC(123|12|\d+)_IN(\d+)$', part.strip(), re.I)
             if not m:
                 continue
             adc_tag, in_num = m.group(1), int(m.group(2))
             # 归属：本 ADC 独占（ADC<num>_）或共用（ADC12_）
-            if adc_tag != str(adc_num) and adc_tag != "12":
+            owners = tuple(int(digit) for digit in adc_tag) if adc_tag in ("12", "123") else (int(adc_tag),)
+            if adc_num not in owners:
                 continue
             if force_val is None:
                 force_val = _parse_adc_force(row["force"], adc_num)

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const html = fs.readFileSync(path.join(__dirname, '../gui/index.html'), 'utf8');
 let source = html.match(/<script>\s*([\s\S]*?)<\/script>/)[1].replace(
   /model\.pageSize=50;renderLogs\(\);[^\n]*/,
-  'window.api={rowOperation,selectGridAxis,renderTrimPattern,patternSearchMatches,openPatternPicker,movePatternWrite,patternValueMode,renderPatternValue,setPatternMode,patternItem,changePattern,setPatternValue,patternFields,choosePatternAddress,patternAction,draftPayload,diagnosticFixes,openDiagnosticFix,applyDiagnosticFix,moveFlowGroup,flowGroup,moveRecipeModule,openRecipe,applyRecipe,recipeText,model,selectedColumns,changes,pasteValues,editCell,check,save,generate,pollJob,renderJobResult,restoreDraft,saveDraft,snapshot,commitBefore,filteredRows,loadFile,addRow,sheet,renderDiagnostics,locateDiagnostic,openGroupCopy,confirmGroupCopy,openOutput,previewFile,searchCode,openBatchFill,previewBatchFill,applyBatchFill,renderLinks,followLink,returnToFlow,renderTable,sheetSections,selectSheetSection,selectGridCell,gridSelection,copyGridText,parseGridText,changeGridRange,gridMoveAddress,setGridDimension,gridDimension};');
+  'window.api={renamePatternItem,setPatternFieldName,setPatternAddress,setPatternTemplateCell,openCellCheckMenu,rowOperation,selectGridAxis,renderTrimPattern,patternSearchMatches,openPatternPicker,movePatternWrite,patternValueMode,renderPatternValue,setPatternMode,patternItem,changePattern,setPatternValue,patternFields,choosePatternAddress,patternAction,draftPayload,diagnosticFixes,openDiagnosticFix,applyDiagnosticFix,moveFlowGroup,flowGroup,moveRecipeModule,openRecipe,applyRecipe,recipeText,model,selectedColumns,changes,pasteValues,editCell,check,save,generate,pollJob,renderJobResult,restoreDraft,saveDraft,snapshot,commitBefore,filteredRows,loadFile,addRow,sheet,renderDiagnostics,locateDiagnostic,openGroupCopy,confirmGroupCopy,openOutput,previewFile,searchCode,openBatchFill,previewBatchFill,applyBatchFill,renderLinks,followLink,returnToFlow,renderTable,sheetSections,selectSheetSection,selectGridCell,gridSelection,copyGridText,parseGridText,changeGridRange,gridMoveAddress,setGridDimension,gridDimension};');
 source=source.replace('window.api={','window.api={openResourceWizard,saveResourceWizard,cancelResourceWizard,changeFlowEditStructure,selectFlowEditPhase,saveFlowPhaseEdit,changeFlowPhase,flowGroupPhases,refreshFlowFields,openFlowItemEdit,saveFlowItemEdit,renderFlowWizard,configureFlowPattern,openFlowWizard,setFlowWizardField,nextFlowWizard,finishFlowWizard,cancelFlowWizard,');
 // Optional argument: a real /api/state JSON snapshot. Default fixture keeps checks standalone.
 source=source.replace('window.api={','window.api={patternTargetMatches:typeof patternTargetMatches==="function"?patternTargetMatches:null,');
@@ -22,8 +22,8 @@ const results = [];
 function setup() {
   const nodes = new Map(), handlers = {}, storage = new Map(), timers = new Map();let timerId=0;
   const node = id => {
-    if (!nodes.has(id)) nodes.set(id, {textContent:'', innerHTML:'', value:'', disabled:false,
-      classList:{add(){}, toggle(){}}, addEventListener(name,fn){this[name]=fn;}, appendChild(child){child.parentElement=this;}, showModal(){this.open=true;}, close(){this.open=false;}});
+    if (!nodes.has(id)) nodes.set(id, {style:{},textContent:'', innerHTML:'', value:'', disabled:false,
+      focus(){},classList:{add(){}, toggle(){}}, addEventListener(name,fn){this[name]=fn;}, appendChild(child){child.parentElement=this;}, showModal(){this.open=true;}, close(){this.open=false;}});
     return nodes.get(id);
   };
   node('connection').textContent=JSON.stringify({token:state.testToken||'test'});
@@ -40,6 +40,41 @@ function setup() {
 }
 async function test(name, fn){try{await fn();results.push([name,true]);}catch(e){results.push([name,false,e.message]);}}
 (async()=>{
+  await test('Pattern item rename preserves source, edits and undo',()=>{
+    const {api,m,node}=setup();m.state.patternItems=[{item:'First',start:2,end:2,editable:true,groups:[{role:'trim mode',steps:[{sourceRow:2,addr:'0000001',description:'3,FIELD[3:0]=0101*'}]}]}];
+    m.state.sheets.push({name:'pattern',headerRows:1,maxRow:2,maxCol:4,columns:['item','addr','description','pattern'].map(label=>({label})),rows:[['item','addr','description','pattern'],['First','0000001','3,FIELD[3:0]=0101*','trim mode']].map((r,i)=>r.map(value=>({value,editable:i>0,formula:null}))),merges:[]});
+    m.sheetIndex=m.state.sheets.length-1;m.section='First';
+    api.renamePatternItem('First','Renamed');assert.equal(m.patternEdits.length,1);assert.equal(m.patternEdits[0].sourceItem,'First');assert.equal(m.section,'Renamed');
+    api.setPatternFieldName('Renamed',0,0,0,'NEW_FIELD[3:0]');api.setPatternAddress('Renamed',0,0,'0000010');
+    assert.equal(api.patternItem('Renamed').groups[0].steps[0].description,'3,NEW_FIELD[3:0]=0101*');
+    assert.equal(api.patternItem('Renamed').groups[0].steps[0].addr,'0000010');
+    assert.throws(()=>api.setPatternAddress('Renamed',0,0,'bad'),/7/);
+    node('undo-btn').onclick();assert.equal(api.patternItem('Renamed').groups[0].steps[0].addr,'0000001');
+    node('undo-btn').onclick();node('undo-btn').onclick();assert.equal(m.patternEdits.length,0);assert.equal(m.section,'First');
+  });
+  await test('Pattern Excel view edits same structured draft after adding steps',()=>{
+    const {api,m,node,handlers}=setup();m.state.patternItems=[{item:'First',start:2,end:2,editable:true,groups:[{role:'trim mode',steps:[{sourceRow:2,addr:'0000001',description:'3,FIELD[3:0]=0101*'}]}]}];
+    m.state.sheets.push({name:'pattern',headerRows:1,maxRow:2,maxCol:4,columns:['item','addr','description','pattern'].map(label=>({label})),rows:[['item','addr','description','pattern'],['First','0000001','3,FIELD[3:0]=0101*','trim mode']].map((r,i)=>r.map(value=>({value,editable:i>0,formula:null}))),merges:[]});m.sheetIndex=m.state.sheets.length-1;m.section='First';
+    api.changePattern('First',i=>i.groups[0].steps.push({sourceRow:null,addr:'0000010',description:'1,OTHER=1'}));m.patternTemplate=true;
+    let table=api.sheet();assert.equal(table.rows[2][1].editable,true);
+    api.setPatternTemplateCell(table.rows[2][1].patternRef,'0000011');api.setPatternTemplateCell(table.rows[2][2].patternRef,'1,CHANGED=0');
+    assert.equal(api.patternItem('First').groups[0].steps[1].addr,'0000011');assert.equal(api.patternItem('First').groups[0].steps[1].description,'1,CHANGED=0');assert.equal(m.draft.size,0);
+    api.pasteValues({dataset:{edit:'B3'}},'0000100\t1,PASTED=1');assert.equal(api.patternItem('First').groups[0].steps[1].addr,'0000100');assert.equal(api.patternItem('First').groups[0].steps[1].description,'1,PASTED=1');assert.equal(m.draft.size,0);
+    node('table-host').innerHTML='keep-click-target';const input={dataset:{edit:'C3'},value:'1,BLURRED=0',matches:()=>true};api.editCell(input);handlers.blur({target:input});assert.equal(node('table-host').innerHTML,'keep-click-target');assert.equal(api.patternItem('First').groups[0].steps[1].description,'1,BLURRED=0');
+  });
+  await test('cell check sends unsaved snapshot and does not grant generation approval',async()=>{
+    const {api,m,node,context,reply}=setup();api.editCell({dataset:{edit:'S4'},value:'0.802'});let sent;
+    context.fetch=async(url,opts)=>{assert.equal(url,'/api/cell-check');sent=JSON.parse(opts.body);return reply({sheet:'FLOW',cell:'S4',status:'warning',message:'pin warning',scope:'local',evidence:[{message:'mapped',sheet:'FB MAP',coordinate:'C2'}]});};
+    const td={dataset:{cell:'S4'}};api.openCellCheckMenu({target:{closest:s=>s==='[data-cell]'?td:null},preventDefault(){},stopImmediatePropagation(){},clientX:10,clientY:10});
+    await node('cell-check-start').onclick();assert.equal(sent.cell,'S4');assert.equal(sent.changes[0].value,'0.802');assert.equal(m.check,null);assert.equal(m.jobId,null);assert.match(node('cell-check-body').innerHTML,/FB MAP!C2/);
+    api.editCell({dataset:{edit:'S4'},value:'0.803'});assert.match(node('cell-check-body').textContent,/已过期/);
+  });
+  await test('cell check discards late results after edits',async()=>{
+    const {api,m,node,context,reply}=setup();let done;
+    context.fetch=()=>new Promise(resolve=>done=resolve);
+    const td={dataset:{cell:'S4'}};api.openCellCheckMenu({target:{closest:s=>s==='[data-cell]'?td:null},preventDefault(){},stopImmediatePropagation(){},clientX:10,clientY:10});
+    const pending=node('cell-check-start').onclick();api.editCell({dataset:{edit:'S4'},value:'0.804'});done(reply({sheet:'FLOW',cell:'S4',status:'passed',message:'old success'}));await pending;assert.doesNotMatch(node('cell-check-body').innerHTML,/old success/);assert.match(node('cell-check-body').textContent,/已过期/);
+  });
   await test('Assistant snapshot uses visible unsaved values and keeps the full draft',()=>{
     const {api,m,context}=setup();
     api.editCell({dataset:{edit:'S4'},value:'0.801'});

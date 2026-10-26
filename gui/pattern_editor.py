@@ -63,9 +63,9 @@ def validate_edits(editor, edits):
         raise ValueError('Pattern编辑要求原模板的item、addr、description、pattern四列')
     if edits and sheet.get('note', '').startswith('含公式'):
         raise ValueError('Pattern模板只读：' + sheet['note'])
-    result, seen, count = [], set(), 0
+    result, seen, sources, count = [], set(), set(), 0
     for entry in edits:
-        if not isinstance(entry, dict) or set(entry) != {'item', 'groups'}:
+        if not isinstance(entry, dict) or not {'item', 'groups'} <= set(entry) or set(entry) - {'item', 'groups', 'sourceItem'}:
             raise ValueError('Pattern item修改格式错误')
         name = _text(entry['item'], 'item', 120)
         if not name or name != name.strip() or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name):
@@ -73,9 +73,15 @@ def validate_edits(editor, edits):
         if name.casefold() in seen:
             raise ValueError('Pattern item重复')
         seen.add(name.casefold())
-        original = originals.get(name)
-        if not original and any(n.casefold() == name.casefold() for n in originals):
-            raise ValueError('新item与既有名称仅大小写不同')
+        source_name = entry.get('sourceItem', name)
+        if not isinstance(source_name, str) or source_name in sources:
+            raise ValueError('Pattern来源item无效或重复')
+        sources.add(source_name)
+        original = originals.get(source_name)
+        if 'sourceItem' in entry and original is None:
+            raise ValueError('Pattern来源item不存在')
+        if any(n.casefold() == name.casefold() and n != source_name for n in originals):
+            raise ValueError('item名称已被其他记录使用（不区分大小写）')
         if original and not original['editable']:
             raise ValueError(f'{name}含只读或非连续记录，请在原表处理')
         groups = entry['groups']
@@ -114,7 +120,7 @@ def validate_edits(editor, edits):
                 normalized.append({'sourceRow': source, 'addr': address, 'description': description})
                 count += 1
             cleaned.append({'role': role, 'steps': normalized})
-        result.append({'item': name, 'groups': cleaned})
+        result.append({'item': name, 'groups': cleaned, **({'sourceItem': source_name} if 'sourceItem' in entry else {})})
     if count > 5000:
         raise ValueError('单次Pattern修改超过5000次写入')
     return result
@@ -145,7 +151,7 @@ def patch_pattern_xml(xml, editor, edits):
     if template is None:
         raise ValueError('pattern缺少可沿用的模板数据行')
     output, old_to_new, new_merges = [], {}, []
-    changed = {e['item']: e for e in edits}
+    changed = {e.get('sourceItem', e['item']): e for e in edits}
     changed_ranges = [(by_name[n]['start'], by_name[n]['end']) for n in changed if n in by_name]
     starts = {i['start']: i for i in original_items if i['item'] in changed}
     prefix = re.search(r'<((?:[\w.-]+:)?)worksheet\b', xml)[1]
@@ -162,7 +168,7 @@ def patch_pattern_xml(xml, editor, edits):
 
     def append_item(entry):
         first = len(output) + 1
-        original = by_name.get(entry['item'])
+        original = by_name.get(entry.get('sourceItem', entry['item']))
         for group in entry['groups']:
             group_first = len(output) + 1
             for step in group['steps']:
@@ -205,7 +211,7 @@ def patch_pattern_xml(xml, editor, edits):
             append_original(n)
             n += 1
     for entry in edits:
-        if entry['item'] not in by_name:
+        if entry.get('sourceItem', entry['item']) not in by_name:
             append_item(entry)
     if len(output) * 4 + sum(s['maxRow'] * s['maxCol'] for s in editor.sheets if s['name'] != 'pattern') > 500000:
         raise ValueError('Pattern修改超过工作簿大小限制')

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 
 
@@ -90,6 +90,8 @@ def compile_platform_program_facts(workbook, target) -> PlatformProgramFacts:
     )
     nrst_physical = _required_version_pin(version_row, "NRST PIN")
     pin_facts = compile_pin_map_facts(workbook, target)
+    from program_gen.flow_kinds import compile_flow_operations
+    groups = _target_pin_groups(pin_facts.pin_groups, compile_flow_operations(workbook), target.cp)
     power_pins = tuple(pin.name for pin in pin_facts.pins if pin.kind == "pwr")
     force_rails = tuple(name for name in power_pins if name.upper() != "VDDD")
     if not force_rails:
@@ -101,7 +103,7 @@ def compile_platform_program_facts(workbook, target) -> PlatformProgramFacts:
         cp=target.cp,
         site_count=pin_facts.site_count,
         pins=pin_facts.pins,
-        pin_groups=pin_facts.pin_groups,
+        pin_groups=groups,
         io_pins=io_pins,
         power_pins=power_pins,
         force_rails=force_rails,
@@ -199,7 +201,7 @@ def _compile_pin_bindings(
             name = "NRST"
         kind = (
             "relay" if _is_relay(row, pin_frame.columns)
-            else "pwr" if _is_power(raw_pad, trace)
+            else "pwr" if _is_power(raw_pad, trace, platform=platform, legacy_numeric="X [um]" not in pin_frame.columns)
             else "io"
         )
         key = (kind, name.casefold())
@@ -423,7 +425,7 @@ def _dac_group(iomux, io_all):
     by_name = {pin.name.casefold(): pin for pin in io_all}
     names = []
     for _, row in iomux.iterrows():
-        if re.fullmatch(r"DAC_OUT\d*", _text(row.get(columns[0])), re.I):
+        if re.fullmatch(r"DAC\d*_OUT\d*", _text(row.get(columns[0])), re.I):
             name = _normalize_iomux_pin(row.get("pin"))
             if name.casefold() in by_name and name.casefold() not in {item.casefold() for item in names}: names.append(name)
     return tuple(by_name[name.casefold()] for name in names)
@@ -462,10 +464,21 @@ def _pin_name(value) -> str:
     return f"{match.group(1).upper()}{match.group(2)}" if match else text
 
 
-def _is_power(pad: str, trace: str) -> bool:
-    return "DPS" in trace.upper() or (
-        "V" in pad.upper() and not re.match(r"^PAD_P", pad, re.I)
-    )
+def _is_power(pad: str, trace: str, *, platform: str = 'chroma', legacy_numeric: bool = False) -> bool:
+    # Production channel suffix F/F0/F1 or explicit DPS denotes a supply connection.
+    # Voltage-like pad names alone do not establish the tester resource type.
+    if platform == 's100':
+        return 'DPS' in trace.upper() or ('V' in pad.upper() and not re.match(r'^PAD_P', pad, re.I))
+    if "DPS" in trace.upper() or re.fullmatch(r"\d+F[01]?", trace, re.I):
+        return True
+    return bool(legacy_numeric and trace.isdigit() and int(trace) >= 256
+                and "V" in pad.upper() and not re.match(r"^PAD_P", pad, re.I))
+
+
+def _target_pin_groups(groups, operations, cp):
+    if any(op.cp.casefold() == cp.casefold() and op.typed_kind == 'DC_PARAMETRIC_TEST' for op in operations):
+        return groups
+    return replace(groups, dc_groups=(), leakage_odd=(), leakage_even=())
 
 
 def _is_relay(row, columns) -> bool:

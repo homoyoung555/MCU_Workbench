@@ -79,11 +79,12 @@ def _adc_channels_full(adc_num, present_pins):
         force_val = None
         adc_limit = None
         for part in str(adc).split("/"):
-            m = re.match(r'ADC(12|\d)_IN(\d+)$', part.strip(), re.I)
+            m = re.match(r'ADC(123|12|\d+)_IN(\d+)$', part.strip(), re.I)
             if not m:
                 continue
             adc_tag, in_num = m.group(1), int(m.group(2))
-            if adc_tag != str(adc_num) and adc_tag != "12":
+            owners = tuple(int(digit) for digit in adc_tag) if adc_tag in ("12", "123") else (int(adc_tag),)
+            if adc_num not in owners:
                 continue
             if force_val is None:
                 force_val = _parse_adc_force(row["force"], adc_num)

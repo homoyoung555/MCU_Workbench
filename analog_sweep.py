@@ -684,7 +684,7 @@ _ADC_CH_RE = re.compile(r"ADC(12|\d+)_IN(\d+)$", re.I)
 
 
 def _adc_iomux_pin_index(wb):
-    """IOMUX.ADC → {(adc_num, ch): pin_raw}；ADC12_INx 同时展开给 ADC1/ADC2。"""
+    """IOMUX.ADC → {(adc_num, ch): pin_raw}; expand ADC12/ADC123 shared pins."""
     ws = worksheet_by_name(wb, IOMUX_SHEET, required=False)
     if ws is None:
         raise ValueError("ADC sheet 需要 IOMUX sheet 的 ADC 映射列来反查 pin")
@@ -701,7 +701,8 @@ def _adc_iomux_pin_index(wb):
             match = _ADC_CH_RE.fullmatch(part.strip())
             if not match:
                 continue
-            adc_nums = (1, 2) if match.group(1) == "12" else (int(match.group(1)),)
+            tag = match.group(1)
+            adc_nums = tuple(int(digit) for digit in tag) if tag in ("12", "123") else (int(tag),)
             channel = int(match.group(2))
             for adc_num in adc_nums:
                 key = (adc_num, channel)
