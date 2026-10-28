@@ -20,4 +20,6 @@
 - 57项候选可导出JSON并重新导入；未确认遗漏时保存被阻止。
 - 选取 Vddk_Verify（参数JSON）、Vref0P8_Abs_Verify 与 Vrefbuf1P024_Verify（整函数）完成重新生成，函数改动保留，未选择的全局配置/执行表保持母本。该输出仅用于隔离的软件验证，不能视为等价机台程序。
 - 整包全选未通过：7个函数检查阻断，涉及UR_LDO/DC1_pins和4种尚未接入识别的平台接口（GetPinChannel、GetPGChannel、RESULT_MLDPS_EX、FORCE_V_PPMU_X）。本机SDK头文件确认了GetPinChannel/GetPGChannel声明，编译后C++还可见RESULT_MLDPS_EX的内部映射；未知符号不等于用户的机台程序本身缺少接口。
-- 兼容性补充后定向用例：46 passed。原压缩包、母本哈希未改变；没有启用正式Profile，没有运行厂商编译或硬件。
+- 兼容性和遗漏审计补充后定向用例：47 passed。原压缩包、母本哈希未改变；没有启用正式Profile，没有运行厂商编译或硬件。
+
+- 最终打包版 a1af5f6 的内嵌 Python 后端使用同一真实 ZIP 复测：57项候选JSON重导、三函数生成及54项遗漏/4类不支持项的审计保留均通过。测试配置显式指向外部正式Workspace读取输入，输出仅写TEMP隔离目录；没有替换已安装GUI。不是WebView逐按钮验收。
