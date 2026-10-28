@@ -253,3 +253,33 @@ def test_second_debug_cycle_keeps_previously_imported_changes():
     second = compile_profile(analysis, [c['id'] for c in analysis['changes']], {}, 'Second cycle')
     result = source(apply_profile(plan(), second))
     assert 'WAIT(5mS)' in result and 'WAIT(10mS)' in result and '8,AVE' in result
+
+
+def test_real_machine_package_ignores_compiled_outputs_before_source_file_limit():
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, 'w') as z:
+        z.writestr('V_TEST_CP1.pln', BASE)
+        z.writestr('pat/pin.dec', 'TP PD9 SITE1')
+        for i in range(2100):
+            z.writestr('pat/compiled_' + str(i) + '.pdt', b'not source')
+        z.writestr('.V_TEST_CP1/V_TEST_CP1_body.cpp', b'compiler-generated CPP')
+        z.writestr('.V_TEST_CP1/tool.exe', b'never execute')
+    imported = load_package(stream.getvalue(), 'machine.zip')
+    assert set(imported.files) == {'V_TEST_CP1.pln', 'pat/pin.dec'}
+    assert len(imported.ignored_files) == 2102
+
+
+def test_pin_change_is_visible_as_unsupported_instead_of_hiding_other_differences():
+    original = package()
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, 'w') as z:
+        z.writestr('V_TEST_CP1.pln', BASE.replace('16,AVE', '8,AVE'))
+        z.writestr('pat/pin.dec', 'TP PD9 SITE1\nUR_LDO=1=UR;')
+    edited = load_package(stream.getvalue(), 'edited.zip')
+    analysis = analyze_packages(original, edited, TARGET)
+    assert analysis['changes'] and any('PIN' in v['reason'] for v in analysis['unsupported'])
+    with pytest.raises(ValueError, match='确认'):
+        compile_profile(analysis, [c['id'] for c in analysis['changes']], {}, 'Pins')
+    stored = compile_profile(analysis, [c['id'] for c in analysis['changes']], {}, 'Pins', True)
+    assert '8,AVE' in source(apply_profile(plan(), stored))
+    assert not any(n == 'pat/pin.dec' for n in stored['baseFiles'])

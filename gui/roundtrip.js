@@ -96,6 +96,12 @@
     }
     $('analysis-summary').textContent = analysis ? `分析目标：${analysis.targetId}；${changes().length} 项差异；已选择 ${selected.size} 项。` : '上传两个程序并对比后显示差异。';
     list($('warnings'), analysis?.warnings || [], '');
+    if ((analysis?.ignoredArtifacts || []).length) {
+      const ignored = node('details');
+      ignored.append(node('summary', `已排除的厂商编译产物 / 缓存（${analysis.ignoredArtifacts.length}）`));
+      ignored.append(node('pre', analysis.ignoredArtifacts.map(entry => `${entry.role}: ${entry.path} · ${entry.reason}`).join('\n'), 'code'));
+      $('warnings').append(ignored);
+    }
     const kinds = { test: '测试函数', helper: '公共函数', resource: '资源', declaration: '声明' };
     const statuses = { modified: '修改', added: '新增', removed: '删除' };
     changes().forEach(change => {

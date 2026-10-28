@@ -24,6 +24,9 @@ from program_gen.render_plan import ArtifactPlan, RenderPlan, TargetKey
 SCHEMA = 'mcu.debug-roundtrip/1'
 MAX_BYTES = 64 * 1024 * 1024
 MAX_FILES = 2000
+MAX_ARCHIVE_ENTRIES = 20000
+_COMPILER_SUFFIXES = {'.pdt', '.pal', '.paw', '.pdn', '.psc', '.dll', '.exe', '.obj', '.lib',
+                      '.pdb', '.idb', '.ilk', '.exp', '.ppo', '.rpt', '.lst', '.list', '.pin'}
 
 
 class RoundtripConflict(ValueError):
@@ -38,6 +41,7 @@ class ProgramPackage:
     program_path: str
     text: str
     target: dict | None = None
+    ignored_files: tuple[str, ...] = ()
 
 
 def _path(name):
@@ -101,11 +105,14 @@ def load_package(raw, name):
         return _package({_path(PurePosixPath(name.replace('\\', '/')).name): raw})
     if not name.lower().endswith('.zip'):
         raise ValueError('请选择原始或调试后的 ZIP / PLN 文件')
-    files = {}
+    files, ignored, seen = {}, [], set()
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            if len(archive.infolist()) > MAX_FILES:
+            if len(archive.infolist()) > MAX_ARCHIVE_ENTRIES:
                 raise ValueError('程序包文件过多')
+            program_names = [PurePosixPath(e.filename.replace('\\', '/')).stem.casefold()
+                             for e in archive.infolist() if e.filename.lower().endswith('.pln')]
+            cache_folders = {'.' + value for value in program_names}
             expanded = 0
             for entry in archive.infolist():
                 path = _path(entry.filename.rstrip('/'))
@@ -113,6 +120,23 @@ def load_package(raw, name):
                     continue
                 if (entry.external_attr >> 16) & 0o170000 == 0o120000:
                     raise ValueError('程序包不能包含符号链接')
+                if path.casefold() in seen:
+                    raise ValueError('程序包存在重复路径')
+                seen.add(path.casefold())
+                suffix = PurePosixPath(path).suffix.casefold()
+                cache = any(part.casefold() in cache_folders for part in PurePosixPath(path).parts[:-1])
+                basename = PurePosixPath(path).name.casefold()
+                compiled = ((cache and not path.lower().endswith('.pln')) or suffix in _COMPILER_SUFFIXES
+                            or re.fullmatch(r'\.[12](?:au|du|ec|hv|tb|ts|ul|uz|tm)', suffix)
+                            or suffix in ('.lastsetup', '.dbgcfg') or basename == '.lastsetup'
+                            or basename in ('seq_hash', 'stn_dec_compiler_hashshm', 'makefile')
+                            or any(part.casefold() == 'lastsetup' for part in PurePosixPath(path).parts[:-1]))
+                if compiled:
+                    # Do not decompress or execute tester binaries/cache files.
+                    ignored.append(path)
+                    continue
+                if len(files) >= MAX_FILES:
+                    raise ValueError('程序包源码/资源文件过多')
                 expanded += entry.file_size
                 if expanded > MAX_BYTES or entry.file_size > MAX_BYTES:
                     raise ValueError('程序包展开后过大')
@@ -121,7 +145,7 @@ def load_package(raw, name):
                 files[path] = archive.read(entry)
     except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
         raise ValueError('ZIP 损坏、加密或压缩方式不支持') from error
-    return _package(files)
+    return replace(_package(files), ignored_files=tuple(ignored))
 
 
 def _binding(package):
@@ -163,8 +187,13 @@ def analyze_packages(base, edited, target):
                     raise ValueError('原始程序与生成清单不一致，请选择未修改的原始包：' + name)
         except (KeyError, TypeError) as error:
             raise ValueError('原始生成清单损坏') from error
-    if _binding(base) != _binding(edited):
-        raise ValueError('调试包修改了 PIN DEC；请先在母本中配置针卡后重新生成基线')
+    old_pins = {n: h for n, h in _binding(base).items() if not n.startswith('@')}
+    new_pins = {n: h for n, h in _binding(edited).items() if not n.startswith('@')}
+    pin_changed = old_pins != new_pins
+    configuration_changed = ('@configuration' in _binding(base) and '@configuration' in _binding(edited)
+                             and _binding(base)['@configuration'] != _binding(edited)['@configuration'])
+    ignored_artifacts = [{'role': role, 'path': name, 'reason': '厂商编译产物/缓存，不作为回导源码且不执行'}
+                         for role, package in (('baseline', base), ('edited', edited)) for name in package.ignored_files]
     inherited = base.files.get('roundtrip-profile.json')
     if inherited:
         previous = profile_from_json(inherited)
@@ -184,6 +213,8 @@ def analyze_packages(base, edited, target):
     left, right = functions(base.text), functions(edited.text)
     tests = test_names(base.text) | test_names(edited.text)
     changes, unsupported = [], []
+    if configuration_changed:
+        unsupported.append({'name': '硬件配置来源记录', 'reason': '调试包的通信引脚/硬件布局记录改变，须在母本中维护；不会自动回导该记录'})
     for name in dict.fromkeys((*left, *right)):
         old, new = left.get(name), right.get(name)
         before, after = old.source if old else None, new.source if new else None
@@ -198,6 +229,10 @@ def analyze_packages(base, edited, target):
         change['dependencies'] = sorted(_references(after or '')[0] | _references(after or '')[1])
         changes.append(change)
     old_declarations, new_declarations = declarations(base.text), declarations(edited.text)
+    for name in old_declarations.keys() & new_declarations.keys():
+        if normalized(old_declarations[name]) != normalized(new_declarations[name]):
+            unsupported.append({'name': name, 'reason': '原有全局声明须在母本或对应配置维护：' + old_declarations[name] + ' → ' + new_declarations[name],
+                                'before': old_declarations[name], 'after': new_declarations[name]})
     added = {name: source for name, source in new_declarations.items() if name not in old_declarations}
     for name, source in added.items():
         changes.append(_change('declaration', name, None, source, 'added'))
@@ -214,12 +249,18 @@ def analyze_packages(base, edited, target):
         if before == after:
             continue
         if not path.lower().endswith('.pat'):
-            unsupported.append({'name': path, 'reason': '第一版仅导入 PAT 资源，其他工程资源需在对应配置中维护'})
+            reason = ('PIN DEC 发生修改或移动，须在母本中维护；不会自动替换针卡' if path.lower().endswith('.dec')
+                      else '第一版仅导入 PAT 资源，其他工程资源需在对应配置中维护')
+            unsupported.append({'name': path, 'reason': reason})
             continue
         changes.append(_change('resource', path, _text(before) if before is not None else None,
                                _text(after) if after is not None else None,
                                'added' if before is None else 'removed' if after is None else 'modified'))
     warnings = []
+    if ignored_artifacts:
+        warnings.append(f'已排除 {len(ignored_artifacts)} 个厂商编译产物/缓存；仅对比源程序与工程资源，不运行 DLL/EXE。')
+    if pin_changed:
+        warnings.append('调试包的 PIN DEC 与原始包不同：差异可查看，但针卡改动不会自动回导；依赖新增管脚/组的代码需先补齐母本。')
     if inherited:
         warnings.append('原始包已包含回导改动，旧改动与本次调试已合并列出；请明确选择需要继续保留的项目。')
     if not _binding(base):
@@ -227,6 +268,7 @@ def analyze_packages(base, edited, target):
     evidence = [{n: _digest(raw) for n, raw in sorted(package.files.items())} for package in (base, edited)]
     return {'id': _digest([*evidence, asdict(target)])[:32], 'targetId': target.identity,
             'target': asdict(target), 'changes': changes, 'unsupported': unsupported, 'warnings': warnings,
+            'ignoredArtifacts': ignored_artifacts,
             '_baseFiles': {n: base64.b64encode(b).decode() for n, b in base.files.items()},
             '_binding': _binding(base)}
 
@@ -569,12 +611,12 @@ def _check_dependencies(source, files, profile, conflicts):
         language = {'int', 'double', 'float', 'char', 'bool', 'long', 'short', 'unsigned', 'signed',
                     'const', 'static', 'void', 'return', 'if', 'else', 'for', 'while', 'do', 'break',
                     'continue', 'switch', 'case', 'default', 'sizeof', 'true', 'false', 'NULL', 'SOCKET'}
-        unknown = words - known_words - global_words - local - known_calls - members - pattern_words - labels - language
+        unknown = words - known_words - global_words - local - known_calls - helpers - members - pattern_words - labels - language
         # Auto labels belong to the selected Pattern, not a global variable.
         unknown = {n for n in unknown if not (n.startswith('__') and n[2:] in pattern_words)}
         missing += ['symbol:' + n for n in sorted(unknown)]
         if missing:
-            conflicts.append(_conflict('dependencies:' + function_name, function_name, '依赖缺失：' + ', '.join(missing),
+            conflicts.append(_conflict('dependencies:' + function_name, function_name, '依赖缺失或未识别的平台接口：' + ', '.join(sorted(set(missing))),
                                        '', body, '', resolvable=False))
     pin_words = set()
     for path, raw in files.items():
