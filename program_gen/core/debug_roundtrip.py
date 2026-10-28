@@ -199,8 +199,13 @@ def analyze_packages(base, edited, target):
         previous = profile_from_json(inherited)
         if previous['target'] != asdict(target):
             raise ValueError('程序包携带的回导来源目标不匹配')
+        if previous.get('scope') == 'project':
+            from program_gen.core.debug_project import verify_output
+            verify_output(base, previous)
+            inherited = None
+            base = _package({n: base64.b64decode(b) for n, b in previous['baseFiles'].items()})
         existing = functions(base.text)
-        for change in previous['changes']:
+        for change in previous['changes'] if inherited else []:
             if change['kind'] in ('test', 'helper'):
                 actual = existing[change['name']].source if change['name'] in existing else None
             elif change['kind'] == 'declaration':
@@ -269,13 +274,21 @@ def analyze_packages(base, edited, target):
     return {'id': _digest([*evidence, asdict(target)])[:32], 'targetId': target.identity,
             'target': asdict(target), 'changes': changes, 'unsupported': unsupported, 'warnings': warnings,
             'ignoredArtifacts': ignored_artifacts,
+            '_editedFiles': {n: base64.b64encode(b).decode() for n, b in edited.files.items()},
             '_baseFiles': {n: base64.b64encode(b).decode() for n, b in base.files.items()},
             '_binding': _binding(base)}
 
 
-def compile_profile(analysis, selected, modes, name, acknowledge_omitted=False):
+def compile_profile(analysis, selected, modes, name, acknowledge_omitted=False, *, scope='items', acknowledge_project=False):
     if not isinstance(name, str) or not name.strip() or len(name) > 120:
         raise ValueError('请填写不超过120字的回导名称')
+    if scope == 'project':
+        from program_gen.core.debug_project import compile_project
+        if not acknowledge_project:
+            raise ValueError('请确认工程快照接管完整 PLN、流程与针卡，并锁定生成基线')
+        return compile_project(analysis, name)
+    if scope != 'items':
+        raise ValueError('回导范围无效')
     known = {c['id']: c for c in analysis['changes']}
     if not isinstance(selected, list) or not selected or len(set(selected)) != len(selected) or any(i not in known for i in selected):
         raise ValueError('请至少选择一个有效改动')
@@ -300,6 +313,9 @@ def profile_from_json(raw):
         raise ValueError('回导 JSON 过大')
     try:
         data = json.loads(raw)
+        if data.get('schema') == 'mcu.debug-project/1':
+            from program_gen.core.debug_project import project_from_data
+            return project_from_data(data)
         if data.get('schema') != SCHEMA or not isinstance(data.get('changes'), list):
             raise ValueError('回导 JSON 版本或结构不支持')
         target = TargetKey(**data['target'])
@@ -427,6 +443,9 @@ def _parameters(change, current, profile, conflicts):
 
 def apply_profile(plan, profile):
     """Reconcile a compiled customization with one newly rendered target plan."""
+    if profile.get('scope') == 'project':
+        from program_gen.core.debug_project import apply_project
+        return apply_project(plan, profile)
     conflicts = []
     if asdict(plan.target) != profile['target']:
         conflict = _conflict('target', '目标配置', '产品/CP/平台/版本不匹配，请检查后明确选择是否复用',
@@ -551,6 +570,10 @@ def _check_dependencies(source, files, profile, conflicts):
         'JUDGE_PAT', 'WRITE_PAT_MEM', 'SOCKET_INC', 'SOCKET_SET', 'TEST_NO', 'JUDGE_VARIABLE',
         'JUDGE_VARIABLE_MS', 'printf', 'sprintf', 'snprintf', 'fabs', 'abs', 'pow', 'memset', 'memcpy',
         'if', 'for', 'while', 'switch', 'sizeof', 'return',
+        # Explicit Chroma interfaces: SDK plndlglib.h/stndpslib.h and the
+        # machine-compiled 2026-10-27 PLN (FORCE_V_PPMU_X parser instruction).
+        # Recognition is not a vendor syntax/arity or hardware verification.
+        'GetPinChannel', 'GetPGChannel', 'RESULT_MLDPS_EX', 'FORCE_V_PPMU_X',
     }
     parsed = functions(source)
     known_calls |= set(parsed)
@@ -559,6 +582,9 @@ def _check_dependencies(source, files, profile, conflicts):
     current_globals = {name for group in declarations(source) for name in group.split(',')}
     known_words -= old_globals - current_globals
     global_words = set(re.findall(r'\b[A-Za-z_]\w*\b', structural_mask(outside_functions(source))))
+    for name, raw in files.items():
+        if name.lower().endswith('.dec'):
+            global_words.update(re.findall(r'\b[A-Za-z_]\w*\b', structural_mask(_text(raw))))
     changed_helpers = {c['name'] for c in profile['changes'] if c['kind'] == 'helper' and c['after']}
     arities = {}
     for name in changed_helpers & set(parsed):

@@ -32,6 +32,27 @@ def zip_bytes(text):
     return stream.getvalue()
 
 
+def test_project_snapshot_explicit_scope_export_restart_and_baseline_gate(workspace):
+    ws, generated = workspace
+    analysis = analyze(ws, BASE.replace('#C(1,2)', '#C(9,10)').replace('16,AVE', '8,AVE'))
+    payload = {'analysisId': analysis['id'], 'name': 'Project', 'scope': 'project'}
+    with pytest.raises(ValueError, match='确认'):
+        ws.save(payload)
+    state = ws.save({**payload, 'acknowledgeProject': True})
+    item = state['profiles'][0]
+    assert item['scope'] == 'project' and item['coverage'] and not item['enabled']
+    identity = item['id']
+    ws.activate({'profileId': identity})
+    assert ws.preview({'targetId': TARGET.identity})['lastPreview']['applied']
+    restarted = RoundtripWorkspace(ws.session, ws.root)
+    assert restarted.active_profile()['scope'] == 'project'
+    restored = restarted.upload(restarted.export(identity), 'project.json', 'profile')
+    assert restored['profiles'][-1]['scope'] == 'project'
+    generated.plan = plan(BASE.replace('WAIT(1mS)', 'WAIT(3mS)'))
+    preview = restarted.preview({'targetId': TARGET.identity})['lastPreview']
+    assert preview['conflicts'] and not preview['conflicts'][0]['resolvable']
+
+
 def analyze(workspace, edited):
     workspace.upload(zip_bytes(BASE), 'original.zip', 'baseline')
     workspace.upload(zip_bytes(edited), 'debug.zip', 'edited')

@@ -20,6 +20,7 @@
     $('status').dataset.error = String(error);
   }
   function targetId() { return $('target').value; }
+  function projectMode() { return $('scope').value === 'project'; }
   function changes() { return state?.analysis?.changes || []; }
   function needsOmissionAck() { return !!state?.analysis && (selected.size < changes().length || (state.analysis.unsupported || []).length > 0); }
   function sameTarget() { return state?.analysis?.targetId === targetId(); }
@@ -28,7 +29,8 @@
     if (pending) return;
     $('target').disabled = !state?.loaded;
     $('analyze').disabled = !state?.loaded || !targetId() || !state?.uploads?.baseline || !state?.uploads?.edited;
-    $('save').disabled = !state?.analysis || !sameTarget() || !selected.size || !$('profile-name').value.trim() || !$('ack-save').checked || (needsOmissionAck() && !$('ack-omitted').checked);
+    $('save').disabled = !state?.analysis || !sameTarget() || !$('profile-name').value.trim() || !$('ack-save').checked || (projectMode() ? !$('ack-project').checked : (!selected.size || (needsOmissionAck() && !$('ack-omitted').checked)));
+    $('project-explanation').hidden = !projectMode(); $('project-ack-wrap').hidden = !projectMode();
     $('preview-button').disabled = !state?.loaded || !targetId();
     $('deactivate').disabled = !state?.activeProfileId;
     ['baseline', 'edited'].forEach(role => { $('upload-' + role).disabled = !$(role + '-file').files.length; });
@@ -75,6 +77,11 @@
   function renderOmitted() {
     const host = $('omitted-changes');
     host.replaceChildren();
+    if (projectMode()) {
+      host.append(node('p', '工程快照将保留完整 PLN/PAT/DEC；上列“暂不支持”针对单项回导。其他工程资源若有修改，将阻止快照保存。'));
+      $('omitted-wrap').hidden = true;
+      return;
+    }
     if (state?.analysis) {
       const omitted = changes().filter(change => !selected.has(change.id));
       host.append(node('p', `未选中 ${omitted.length} 项，不会纳入本次 Profile：`));
@@ -93,6 +100,7 @@
       analysisId = analysis?.id || null;
       selected.clear(); modes.clear();
       $('ack-save').checked = false; $('ack-omitted').checked = false;
+      $('ack-project').checked = false;
     }
     $('analysis-summary').textContent = analysis ? `分析目标：${analysis.targetId}；${changes().length} 项差异；已选择 ${selected.size} 项。` : '上传两个程序并对比后显示差异。';
     list($('warnings'), analysis?.warnings || [], '');
@@ -146,6 +154,7 @@
     state.profiles.forEach(profile => {
       const item = node('article', undefined, 'item');
       item.append(node('strong', profile.name), node('span', profile.enabled ? '已启用' : '未启用', 'badge'), node('p', `目标：${profile.targetId} · ${profile.changeCount} 项改动`));
+      item.append(node('p', profile.scope === 'project' ? '工程快照：完整 PLN/PAT/DEC；流程与针卡由快照接管，基线变化必须重新对比。' : `单项回导：未纳入 ${(profile.omitted || []).length} 项修改、${(profile.unsupported || []).length} 类不支持内容。`, 'notice'));
       const validation = profile.validation || {};
       item.append(node('p', `导入：${validation.imported ? '已完成' : '未完成'}　编译：${validation.compiled ? '已有通过记录' : '未验证'}　上机：${validation.hardware ? '已有通过记录' : '未验证'}`, 'muted'));
       const actions = node('div', undefined, 'actions');
@@ -211,11 +220,12 @@
   $('upload-edited').addEventListener('click', () => upload('edited', 'edited-file'));
   $('import-profile').addEventListener('click', () => upload('profile', 'profile-file'));
   $('analyze').addEventListener('click', () => action(() => update('analyze', { targetId: targetId() }), '差异分析完成，请逐项审核。'));
-  $('save').addEventListener('click', () => action(() => update('save', { analysisId: state.analysis.id, name: $('profile-name').value.trim(), selected: [...selected], modes: Object.fromEntries([...selected].map(id => [id, modes.get(id) || 'custom'])), acknowledgeOmitted: $('ack-omitted').checked }), 'Profile 已保存，尚未启用。请在第 3 步审核并启用。'));
+  $('save').addEventListener('click', () => action(() => update('save', { analysisId: state.analysis.id, name: $('profile-name').value.trim(), selected: [...selected], modes: Object.fromEntries([...selected].map(id => [id, modes.get(id) || 'custom'])), acknowledgeOmitted: $('ack-omitted').checked, scope: $('scope').value, acknowledgeProject: $('ack-project').checked }), 'Profile 已保存，尚未启用。请在第 3 步审核并启用。'));
+  $('scope').addEventListener('change', () => { $('ack-save').checked = false; $('ack-project').checked = false; renderOmitted(); controls(); });
   $('deactivate').addEventListener('click', () => action(() => update('activate', { profileId: null }), '已停用当前 Profile。'));
   $('preview-button').addEventListener('click', () => action(() => update('preview', { targetId: targetId() }), '三方预览完成，请审核结果。'));
   $('target').addEventListener('change', () => { $('ack-save').checked = false; renderProfiles(); controls(); });
-  ['baseline-file', 'edited-file', 'profile-file', 'ack-save', 'ack-omitted'].forEach(id => $(id).addEventListener('change', controls));
+  ['baseline-file', 'edited-file', 'profile-file', 'ack-save', 'ack-omitted', 'ack-project'].forEach(id => $(id).addEventListener('change', controls));
   $('profile-name').addEventListener('input', controls);
   action(async () => { state = await (await request('state')).json(); render(); }, '已连接。请按步骤确认目标并上传程序。');
 })();

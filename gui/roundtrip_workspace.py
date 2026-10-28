@@ -54,6 +54,8 @@ class RoundtripWorkspace:
         analysis = {k: deepcopy(v) for k, v in self.analysis.items() if not k.startswith('_')} if self.analysis else None
         profiles = [{'id': p['id'], 'name': p['name'], 'targetId': p['targetId'],
                      'enabled': p['id'] == self.active_id, 'changeCount': len(p['changes']),
+                     'scope': p.get('scope', 'items'), 'coverage': p.get('coverage'),
+                     'omitted': p.get('omitted', []), 'unsupported': p.get('unsupported', []),
                      'validation': p['validation']} for p in self.profiles.values()]
         return {'loaded': loaded, 'name': self.session.editor.name if loaded else '', 'targets': targets,
                 'uploads': {role: ({'name': record['name'], 'sha256': record['sha256']} if record else None)
@@ -106,7 +108,8 @@ class RoundtripWorkspace:
             raise ValueError('对比结果已过期，请重新对比')
         self._current(self.analysis['targetId'])
         profile = compile_profile(self.analysis, payload.get('selected'), payload.get('modes', {}),
-                                  payload.get('name'), payload.get('acknowledgeOmitted') is True)
+                                  payload.get('name'), payload.get('acknowledgeOmitted') is True,
+                                  scope=payload.get('scope', 'items'), acknowledge_project=payload.get('acknowledgeProject') is True)
         # Standalone PLN imports bind to the current pin map after explicit save.
         if not profile['binding'] or '@configuration' not in profile['binding']:
             from gui.generation import preview_plan
@@ -152,7 +155,9 @@ class RoundtripWorkspace:
             try:
                 applied = apply_profile(normal, active)
                 self.last_preview.update(applied=applied.identity != normal.identity,
-                                         warnings=['回导完整性检查通过；尚未进行机台编译或上机验证。'])
+                                         warnings=[('工程快照接管完整 PLN/PAT/DEC（含流程、全局配置、针卡）；基线已核对。'
+                                                    if active.get('scope') == 'project' else '单项回导完整性检查通过。')
+                                                   + '尚未进行机台编译或上机验证。'])
             except RoundtripConflict as error:
                 self.last_preview['conflicts'] = error.conflicts
         return self.state()
