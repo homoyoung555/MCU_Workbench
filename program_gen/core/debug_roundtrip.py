@@ -524,7 +524,7 @@ def _check_dependencies(source, files, profile, conflicts):
                 missing.append(pattern)
             else:
                 content = _text(files[matches[0]])
-                exported = re.search(r'\bSPM_PATTERN\s*\(\s*([A-Za-z_]\w*)\s*\)', structural_mask(content, strings=False))
+                exported = re.search(r'\bSPM_PATTERN\s*\(\s*([A-Za-z_]\w*)\s*\)\s*\{', structural_mask(content))
                 if not exported or exported[1] != name:
                     missing.append(pattern + ':SPM_PATTERN名称不匹配')
         for call, spans in calls(body):

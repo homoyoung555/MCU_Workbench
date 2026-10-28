@@ -178,7 +178,7 @@ def test_declared_value_collision_respects_custom_choice():
     assert 'threshold=2;' in result and 'threshold=3;' not in result
 
 
-@pytest.mark.parametrize('pattern', ['/* no pattern export */\n*01*;', '/* SPM_PATTERN(test_pat) */\n*01*;', 'SPM_PATTERN(wrong) { *01*; }'])
+@pytest.mark.parametrize('pattern', ['/* no pattern export */\n*01*;', '/* SPM_PATTERN(test_pat) */\n*01*;', 'SPM_PATTERN(wrong) { *01*; }', '"SPM_PATTERN(test_pat) {"\n*01*;'])
 def test_pattern_export_must_exist_outside_comments_and_match_name(pattern):
     edited = BASE.replace('POWER_ON(3.3V);', 'POWER_ON(3.3V); JUDGE_PAT(test_pat,__test_pat);')
     analysis = analyze_packages(package(), package(edited, **{'pat/test_pat.pat': pattern}), TARGET)

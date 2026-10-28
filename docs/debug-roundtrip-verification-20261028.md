@@ -1,7 +1,7 @@
 # 第一版回导验证记录
 
 - 范围：Chroma PLN/PAT 回导、JSON 配置、GUI HTTP 与完整生成入口；实现前源码基线 `99c6645`。
-- 自动化定向用例：`python -m pytest tests/test_debug_roundtrip.py tests/test_roundtrip_workspace.py tests/test_roundtrip_http.py -q --disable-warnings`，43 passed。
+- 自动化定向用例：`python -m pytest tests/test_debug_roundtrip.py tests/test_roundtrip_workspace.py tests/test_roundtrip_http.py -q --disable-warnings`，44 passed。
 - JavaScript：`node --check gui/roundtrip.js`；独立界面最小 DOM/会话请求验证通过，涵盖差异渲染、部分选择/遗漏确认、启停提示、不可覆盖冲突以及文本安全显示。不是完整 WebView 交互验收。
 - 真实资料：外部 `program_PCD102_V0.4.xlsx`，CP1/Chroma/Production/72Site；SHA256 `a13854dfa51563c37a578eb4b993f082e9d19e8a0cd480f7216ab0f4bbdf5b54`。
 - 真实 GUI HTTP 链路：载入母本、上传原始/修改 ZIP、对比、保存不自动启用、启用、三方预览、检查、完整生成、JSON 导出/重新导入均通过。修改的 Verify 函数在最终 PLN 中保留新增等待。
