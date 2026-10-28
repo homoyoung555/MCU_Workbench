@@ -266,7 +266,7 @@ def _render_resources(workbook, compilation, key, staging, scope, scan_bindings=
     return ArtifactMaterializer().materialize(plan, staging)
 
 
-def preview_plan(workbook, compilation, target_id, scope='program', scan_bindings=None, swd_bindings=None) -> RenderPlan:
+def preview_plan(workbook, compilation, target_id, scope='program', scan_bindings=None, swd_bindings=None, roundtrip_profile=None) -> RenderPlan:
     """Render one selected target in memory, without a run or output files."""
     if scope in ('pin', 'fbist', 'flash', 'flash_labels', 'pump'):
         choices = _pin_keys(workbook) if scope == 'pin' else {'fbist': _fbist_keys, 'flash': _flash_keys, 'flash_labels': _flash_label_keys, 'pump': _pump_keys}[scope]()
@@ -277,7 +277,7 @@ def preview_plan(workbook, compilation, target_id, scope='program', scan_binding
         key = target.key
         if scope == 'program':
             renderer = NativeTargetRenderer(workbook, {
-                platform: _WORKSPACE_ROOT / 'input' / platform for platform in ('chroma', 's100')}, scan_bindings=scan_bindings, swd_bindings=swd_bindings)
+                platform: _WORKSPACE_ROOT / 'input' / platform for platform in ('chroma', 's100')}, scan_bindings=scan_bindings, swd_bindings=swd_bindings, roundtrip_profile=roundtrip_profile)
             context = TargetRenderContext(request.identity, request.compilation_identity, key, target.staging_directory)
             return renderer.build_plan(compilation, context)
     else:
@@ -295,6 +295,7 @@ def generate_review(
     scope: str = 'program',
     scan_bindings=None,
     swd_bindings=None,
+    roundtrip_profile=None,
 ) -> dict:
     """Materialize selected native targets in an isolated review directory.
 
@@ -322,6 +323,7 @@ def generate_review(
         },
         scan_bindings=scan_bindings,
         swd_bindings=swd_bindings,
+        roundtrip_profile=roundtrip_profile,
     ) if scope == 'program' else None
     outputs: list[dict] = []
     warnings: list[str] = []

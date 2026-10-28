@@ -84,6 +84,7 @@ def effective_copy_editor(editor, append_rows, flow_order):
 class Session:
     def __init__(self, master=MASTER, output=OUTPUT):
         self.output, self.checked, self.job = Path(output), None, None
+        self._roundtrip = None
         self.editor = None
         if master is not None:
             self.load(master.read_bytes(), master.name, master)
@@ -92,10 +93,21 @@ class Session:
         workbook = WorkbookReader(byte_loader=lambda _: raw).read(WORKSPACE / 'scratch/gui-inputs' / self.editor.name)
         return workbook, ProductCompiler().compile(workbook)
 
+    @property
+    def roundtrip(self):
+        if self._roundtrip is None:
+            from gui.roundtrip_workspace import RoundtripWorkspace
+            self._roundtrip = RoundtripWorkspace(self, self.output / 'roundtrip')
+        return self._roundtrip
+
     def load(self, raw, name, source=None):
         editor = WorkbookEditor(raw, name, source)
         workbook = WorkbookReader(byte_loader=lambda _: raw).read(WORKSPACE / 'scratch/gui-inputs' / editor.name)
         compilation = ProductCompiler().compile(workbook)
+        self.loaded_compilation = (workbook, compilation)
+        if self._roundtrip is not None:
+            self._roundtrip.analysis = None
+            self._roundtrip.last_preview = None
         from gui.generation import available_targets, available_pin_targets
         targets = available_targets(workbook, compilation) if compilation.is_valid else []
         diagnostics = [asdict(d) for d in compilation.diagnostics.items]
@@ -294,7 +306,9 @@ class Session:
         if self.editor is not editor:
             raise ValueError('母本已重新载入，当前预览已过期')
         self.item_cache = cached  # One draft only; never grants save/generate permission.
-        return {**result, 'row': row, 'snapshot': key}
+        active = self.roundtrip.active_profile()
+        notice = ('已启用回导配置「' + active['name'] + '」。此处显示母本预览；自定义主体和参数以调试回导预览及完整生成结果为准。') if active else ''
+        return {**result, 'row': row, 'snapshot': key, 'roundtripNotice': notice}
 
     def output_preview(self, job_id, target_index, filename=None):
         job = self.job
@@ -342,7 +356,7 @@ class Session:
         if target not in ids:
             raise ValueError('请选择已检查且已勾选的预览目标')
         checked.pop('preview', None)
-        plan = preview_plan(checked['workbook'], checked['compilation'], target, scope, scan_bindings=checked.get('scanBindings'), swd_bindings=checked.get('swdBindings'))
+        plan = preview_plan(checked['workbook'], checked['compilation'], target, scope, scan_bindings=checked.get('scanBindings'), swd_bindings=checked.get('swdBindings'), roundtrip_profile=self.roundtrip.active_profile() if scope == 'program' else None)
         self.editor.ensure_source_current()
         # ponytail: retain one target only; selecting another replaces this cache.
         identity = secrets.token_hex(16)
@@ -472,7 +486,10 @@ class Session:
 
     def generate(self, payload):
         checked, scope, ids = self.require_generation(payload)
-        key = generation_key(payload)
+        if scope != 'program' and self.roundtrip.active_profile() is not None:
+            raise ValueError('已启用调试回导：请使用完整程序生成以包含自定义改动，或先在回导页面停用配置后独立生成资源')
+        roundtrip_profile = self.roundtrip.active_profile() if scope == 'program' else None
+        key = sha((generation_key(payload) + json.dumps(roundtrip_profile, sort_keys=True, ensure_ascii=False)).encode())
         if self.job and self.job['requestKey'] == key:
             return {'jobId': self.job['id']}  # Retry after a lost HTTP response resumes the same job.
         job_id = secrets.token_hex(12)
@@ -502,7 +519,7 @@ class Session:
                 write_new(folder / 'input' / safe_name(self.editor.name), checked['raw'])
                 label = {'program': '完整程序及配套资源', 'patterns': 'Pattern资源', 'pin': 'Pin资源', 'fbist': '普通FBIST资源', 'flash': 'Flash擦写/比较资源', 'flash_labels': 'Flash页／UID资源', 'pump': 'PUMP汇总资源'}[scope]
                 progress('开始生成' + label)
-                result = generate_review(checked['workbook'], checked['compilation'], ids, folder, validate=False, progress=progress, scope=scope, scan_bindings=checked.get('scanBindings'), swd_bindings=checked.get('swdBindings'))
+                result = generate_review(checked['workbook'], checked['compilation'], ids, folder, validate=False, progress=progress, scope=scope, scan_bindings=checked.get('scanBindings'), swd_bindings=checked.get('swdBindings'), roundtrip_profile=roundtrip_profile)
                 job['result'] = result
                 failed = result.get('status') not in ('REVIEW_READY', 'REVIEW_READY_WITH_WARNINGS')
                 job['status'] = 'failed' if failed else 'completed'
@@ -546,11 +563,11 @@ def make_server(port=8765, session=None, *, empty=False, compiler_enabled=False)
             if not self.allowed(): return self.reply(403, {'error':'仅允许本地同源访问'})
             if not self.server.compiler_enabled and (urlsplit(self.path).path == '/compiler' or urlsplit(self.path).path.startswith('/api/compiler/')):
                 return self.reply(403, {'error': 'V0.5 程序编译暂未开放'})
-            if self.path in ('/', '/program', '/swd', '/compiler', '/hex', '/assistant'):
-                page = (ROOT / 'gui' / ({'/': 'workbench.html', '/program': 'index.html', '/swd': 'swd.html', '/compiler': 'compiler.html', '/hex': 'hex.html', '/assistant': 'assistant.html'}[self.path])).read_text(encoding='utf-8')
+            if self.path in ('/', '/program', '/swd', '/compiler', '/hex', '/assistant', '/roundtrip'):
+                page = (ROOT / 'gui' / ({'/': 'workbench.html', '/program': 'index.html', '/swd': 'swd.html', '/compiler': 'compiler.html', '/hex': 'hex.html', '/assistant': 'assistant.html', '/roundtrip': 'roundtrip.html'}[self.path])).read_text(encoding='utf-8')
                 config = '<script type="application/json" id="connection">'+json.dumps({'token':self.server.token})+'</script>'
                 return self.reply(200, page.replace('</head>',config+'</head>').encode(), 'text/html; charset=utf-8')
-            if self.path in ('/workbench.js', '/workbench.css', '/swd.js', '/compiler.js', '/hex.js', '/assistant.js'):
+            if self.path in ('/workbench.js', '/workbench.css', '/swd.js', '/compiler.js', '/hex.js', '/assistant.js', '/roundtrip.js'):
                 mime = 'text/javascript' if self.path.endswith('.js') else 'text/css'
                 return self.reply(200, (ROOT / 'gui' / self.path[1:]).read_bytes(), mime + '; charset=utf-8')
             if self.path == '/help':
@@ -558,6 +575,10 @@ def make_server(port=8765, session=None, *, empty=False, compiler_enabled=False)
             if not self.authenticated(): return self.reply(403, {'error':'页面会话失效，请刷新页面'})
             try:
                 parsed = urlsplit(self.path)
+                if parsed.path == '/api/roundtrip/state':
+                    return self.reply(200, self.server.session.roundtrip.state())
+                if parsed.path == '/api/roundtrip/export':
+                    return self.reply(200, self.server.session.roundtrip.export(parse_qs(parsed.query).get('id', [''])[0]), 'application/json; charset=utf-8')
                 if parsed.path == '/api/assistant/state':
                     return self.reply(200, {'settings': self.server.assistant_settings.state(), 'tasks': self.server.assistant.list()})
                 if parsed.path == '/api/assistant/task':
@@ -615,7 +636,7 @@ def make_server(port=8765, session=None, *, empty=False, compiler_enabled=False)
             if not self.authenticated(): return self.reply(403, {'error':'页面会话失效，请刷新后恢复草稿'})
             if not self.server.compiler_enabled and urlsplit(self.path).path.startswith('/api/compiler/'):
                 return self.reply(403, {'error': 'V0.5 程序编译暂未开放'})
-            if self.path not in ('/api/assistant/confirm-knowledge', '/api/assistant/test', '/api/assistant/execute', '/api/assistant/clear', '/api/assistant/stage', '/api/assistant/settings', '/api/assistant/start', '/api/assistant/cancel', '/api/load','/api/check','/api/save','/api/save-draft','/api/flow-new-item','/api/storage-mapping','/api/trim-pattern','/api/fb-mapping','/api/pattern-targets','/api/item-preview','/api/cell-check','/api/recipe','/api/preview','/api/generate','/api/stop', '/api/scan/input', '/api/scan/config', '/api/scan/register', '/api/scan/pins', '/api/scan/start', '/api/scan/status', '/api/scan/targets', '/api/scan/link', '/api/swd/import', '/api/swd/material', '/api/swd/confirm', '/api/swd/save', '/api/swd/config', '/api/swd/generate', '/api/swd/targets', '/api/swd/link', '/api/swd/create', '/api/swd/cache', '/api/compiler/create', '/api/compiler/file', '/api/compiler/ready', '/api/compiler/start', '/api/compiler/discard', '/api/compiler/clear', '/api/hex/input', '/api/hex/start', '/api/hex/clear'):
+            if self.path not in ('/api/roundtrip/upload', '/api/roundtrip/analyze', '/api/roundtrip/save', '/api/roundtrip/activate', '/api/roundtrip/preview', '/api/roundtrip/resolve', '/api/assistant/confirm-knowledge', '/api/assistant/test', '/api/assistant/execute', '/api/assistant/clear', '/api/assistant/stage', '/api/assistant/settings', '/api/assistant/start', '/api/assistant/cancel', '/api/load','/api/check','/api/save','/api/save-draft','/api/flow-new-item','/api/storage-mapping','/api/trim-pattern','/api/fb-mapping','/api/pattern-targets','/api/item-preview','/api/cell-check','/api/recipe','/api/preview','/api/generate','/api/stop', '/api/scan/input', '/api/scan/config', '/api/scan/register', '/api/scan/pins', '/api/scan/start', '/api/scan/status', '/api/scan/targets', '/api/scan/link', '/api/swd/import', '/api/swd/material', '/api/swd/confirm', '/api/swd/save', '/api/swd/config', '/api/swd/generate', '/api/swd/targets', '/api/swd/link', '/api/swd/create', '/api/swd/cache', '/api/compiler/create', '/api/compiler/file', '/api/compiler/ready', '/api/compiler/start', '/api/compiler/discard', '/api/compiler/clear', '/api/hex/input', '/api/hex/start', '/api/hex/clear'):
                 return self.reply(404,{'error':'未提供此操作'})
             guard = self.server.preview_guard if self.path == '/api/item-preview' else self.server.guard
             if not guard.acquire(blocking=False): return self.reply(409,{'error':'正在处理上一操作，请稍后重试'})
@@ -629,10 +650,10 @@ def make_server(port=8765, session=None, *, empty=False, compiler_enabled=False)
                     return self.reply(409, {'error': 'HEX 正在转换，请等待队列结束后关闭服务'})
                 if self.path == '/api/stop' and self.server.compiler.state()['running']:
                     return self.reply(409, {'error': '程序正在编译，请等待队列结束后关闭服务'})
-                if session.editor is None and self.path not in ('/api/load', '/api/recipe', '/api/stop') and not self.path.startswith(('/api/scan/', '/api/swd/', '/api/compiler/', '/api/hex/', '/api/assistant/')):
+                if session.editor is None and self.path not in ('/api/load', '/api/recipe', '/api/stop') and not self.path.startswith(('/api/scan/', '/api/swd/', '/api/compiler/', '/api/hex/', '/api/assistant/', '/api/roundtrip/')):
                     raise ValueError('请先打开程序 Excel')
                 length=int(self.headers.get('Content-Length','0'))
-                binary = self.path in ('/api/load', '/api/scan/input', '/api/scan/config', '/api/swd/import', '/api/swd/material', '/api/compiler/file', '/api/hex/input')
+                binary = self.path in ('/api/roundtrip/upload', '/api/load', '/api/scan/input', '/api/scan/config', '/api/swd/import', '/api/swd/material', '/api/compiler/file', '/api/hex/input')
                 maximum = (256 if self.path in ('/api/scan/input', '/api/compiler/file') else 32) * 1024**2 if binary else 4*1024**2
                 minimum = 0 if self.path == '/api/compiler/file' else 1
                 if not minimum <= length <= maximum: return self.reply(413,{'error':'请求为空或超过当前大小限制'})
@@ -641,7 +662,9 @@ def make_server(port=8765, session=None, *, empty=False, compiler_enabled=False)
                     return self.reply(415,{'error':'请求内容格式不正确'})
                 raw=self.rfile.read(length)
                 if len(raw) != length: raise ValueError('上传内容不完整，请重新添加文件夹')
-                if self.path == '/api/hex/input':
+                if self.path == '/api/roundtrip/upload':
+                    result = session.roundtrip.upload(raw, unquote(self.headers.get('X-File-Name', '')), self.headers.get('X-Role', ''))
+                elif self.path == '/api/hex/input':
                     result = self.server.hex.add_input(raw, unquote(self.headers.get('X-File-Name', '')))
                 elif self.path == '/api/compiler/file':
                     result = self.server.compiler.add_file(self.headers.get('X-Task-Id', ''), unquote(self.headers.get('X-File-Name', '')), raw)
@@ -660,7 +683,10 @@ def make_server(port=8765, session=None, *, empty=False, compiler_enabled=False)
                 else:
                     payload=json.loads(raw)
                     if not isinstance(payload,dict): raise ValueError('请求必须是对象')
-                    if self.path == '/api/assistant/settings': result = self.server.assistant_settings.save(payload)
+                    if self.path.startswith('/api/roundtrip/'):
+                        action = self.path.rsplit('/', 1)[-1]
+                        result = getattr(session.roundtrip, action)(payload)
+                    elif self.path == '/api/assistant/settings': result = self.server.assistant_settings.save(payload)
                     elif self.path == '/api/assistant/clear': result = self.server.assistant.clear()
                     elif self.path == '/api/assistant/confirm-knowledge':
                         result = self.server.assistant.confirm_knowledge(payload.get('id'), payload.get('answers'), payload.get('context'),

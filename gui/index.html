@@ -117,8 +117,9 @@ table{font-size:14px;}
 </head>
 <body>
   <input id="file-input" type="file" accept=".xlsx" hidden>
-  <nav class="menubar" aria-label="应用菜单"><details class="app-menu"><summary>文件</summary><div class="menu-popup"><button id="load-btn">载入 Excel</button><button id="check-btn">检查当前改动</button><button id="draft-file-btn" title="不要求整本检查通过；另存为新的未验证Excel草稿">另存草稿 Excel</button><button id="save-btn">另存检查结果</button><hr><button id="draft-save-btn">暂存当前草稿</button><button id="draft-restore-btn">恢复暂存草稿</button><hr><button id="stop-btn">关闭服务</button></div></details><details class="app-menu"><summary>编辑</summary><div class="menu-popup"><button id="batch-btn">批量填写</button><button id="copy-row-btn" title="选择既有行号，将该行复制到FLOW表尾">复制所选行为新行</button><button id="copy-group-btn" title="按生成器识别范围复制完整FLOW测试定义">复制完整测试项</button><hr><button id="diff-btn">改动对照</button></div></details><details class="app-menu"><summary>视图</summary><div class="menu-popup"><button id="inspector-toggle">显示 / 隐藏预览侧栏</button><button id="view-code">当前项代码</button><button id="view-links">关联预览</button></div></details><details class="app-menu"><summary>帮助</summary><div class="menu-popup"><a href="/help" target="_blank" rel="noopener">使用说明</a><button id="workbook-info">工作簿信息</button></div></details><div class="menu-status"><span id="source-summary">等待后端母本状态</span><span id="connection-badge" class="badge warn">正在连接</span><span id="draft-count">0 格改动</span><span id="check-state" class="badge warn">未检查</span></div></nav>
+  <nav class="menubar" aria-label="应用菜单"><details class="app-menu"><summary>文件</summary><div class="menu-popup"><button id="load-btn">载入 Excel</button><button id="check-btn">检查当前改动</button><button id="draft-file-btn" title="不要求整本检查通过；另存为新的未验证Excel草稿">另存草稿 Excel</button><button id="save-btn">另存检查结果</button><hr><button id="draft-save-btn">暂存当前草稿</button><button id="draft-restore-btn">恢复暂存草稿</button><hr><button id="stop-btn">关闭服务</button></div></details><details class="app-menu"><summary>编辑</summary><div class="menu-popup"><button id="batch-btn">批量填写</button><button id="copy-row-btn" title="选择既有行号，将该行复制到FLOW表尾">复制所选行为新行</button><button id="copy-group-btn" title="按生成器识别范围复制完整FLOW测试定义">复制完整测试项</button><hr><button id="diff-btn">改动对照</button></div></details><details class="app-menu"><summary>视图</summary><div class="menu-popup"><button id="inspector-toggle">显示 / 隐藏预览侧栏</button><button id="view-code">当前项代码</button><button id="view-links">关联预览</button><a href="/roundtrip" target="_blank" rel="noopener">调试回导</a></div></details><details class="app-menu"><summary>帮助</summary><div class="menu-popup"><a href="/help" target="_blank" rel="noopener">使用说明</a><button id="workbook-info">工作簿信息</button></div></details><div class="menu-status"><span id="source-summary">等待后端母本状态</span><span id="connection-badge" class="badge warn">正在连接</span><span id="draft-count">0 格改动</span><span id="check-state" class="badge warn">未检查</span></div></nav>
   <div id="global-state" class="state-line"><span id="global-message" class="grow">正在读取母本状态…</span></div>
+  <aside id="roundtrip-summary" class="state-line" style="border-left:4px solid #be8b28;background:#fff8e8" aria-label="回导配置状态"><strong id="roundtrip-summary-text" class="grow" aria-live="polite">正在读取回导配置状态…</strong><a href="/roundtrip" target="_blank" rel="noopener">管理调试回导</a></aside>
   <section class="field-help" aria-label="检查与修正"><p id="review-scope"></p><div><strong id="review-progress" role="status"></strong><button id="issue-first">首个问题</button><button id="issue-prev">上一项</button><button id="issue-next">下一项</button><button id="review-recheck">复查</button></div></section>
   <nav class="workspace-tabs" aria-label="工作区"><button id="workspace-edit" class="active" aria-pressed="true">编辑工作簿</button><button id="workspace-build" aria-pressed="false">生成与导出</button><button id="workspace-review" aria-pressed="false">检查记录 <span id="diagnostic-count">0</span></button><button id="workspace-mapping">存储映射</button><button id="workspace-recipe" aria-pressed="false" hidden>Recipe 编辑器</button><span class="workspace-hint">选择测试项 → 编辑参数 → 检查与生成</span></nav>
   <div class="app" id="app-shell">
@@ -166,6 +167,24 @@ table{font-size:14px;}
     const $=id=>document.getElementById(id);
     const connection=JSON.parse($('connection')?.textContent||'{}');
     const token=typeof connection.token==='string'?connection.token:'';
+    let roundtripNoticePending=false;
+    async function refreshRoundtripNotice(){
+      if(roundtripNoticePending)return;
+      roundtripNoticePending=true;
+      try{
+        const response=await fetch('/api/roundtrip/state',{headers:{'X-GUI-Session':token}});
+        if(!response.ok)throw Error('HTTP '+response.status);
+        const state=await response.json();
+        const profile=(state.profiles||[]).find(item=>item.id===state.activeProfileId);
+        $('roundtrip-summary-text').textContent=profile
+          ?'已启用回导配置：'+profile.name+' · 目标：'+profile.targetId+'。自定义函数主体 / JSON 参数由回导配置维护；母本预览不代表最终输出。'
+          :'当前未启用回导配置。启用后，自定义函数主体 / JSON 参数由回导配置维护；母本预览不代表最终输出。';
+      }catch(error){
+        $('roundtrip-summary-text').textContent='暂时无法读取回导配置状态（'+error.message+'）。请进入调试回导确认当前配置；母本预览不代表最终输出。';
+      }finally{roundtripNoticePending=false;}
+    }
+    window.addEventListener('focus',refreshRoundtripNotice);
+    refreshRoundtripNotice();
     const model={patternLinks:[],patternEdits:[],patternTemplate:false,verifyStorageMappings:[],trimStorageMappings:[],storageView:null,mappingLinks:null,lastSaved:null,diagnosticContext:null,diagnosticCursor:-1,diagnosticResolved:null,fieldDiagnostics:new Map(),fieldSelection:null,flowOrder:[],recipe:null,gridDimensions:new Map(),gridResize:null,gridRange:null,cellEditing:false,gridDragging:false,state:null,sheetIndex:0,section:null,expandedSheets:new Set(),sectionTimer:null,query:'',page:0,pageSize:50,columnMode:'common',columns:new Map(),draft:new Map(),appendRows:[],selectedRow:null,undo:[],redo:[],revision:0,check:null,busy:false,offline:false,jobTimer:null,jobId:null,jobRevision:null,selectedTargets:new Set(),activeEditBefore:null,logs:[],diagnostics:[],diagnosticRevision:null,location:null,copyPlan:null,outputView:null,batchPlan:null,batchSheet:null,selectedColumn:null,linkRow:null,itemWanted:null,itemDone:null,itemTimer:null,itemInFlight:false,itemPlatform:'chroma',itemVariant:'lab',generationScope:'program'};
     const COMMON_COLUMNS={FLOW:[2,3,4,5,6,18,19,20,21,24,10,11,16,17],ADDR_MAP:[3,6,7,8,9,10,11],'PIN DEC':[2,5,6,7,8],FLASH_EPR:[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],'FB MAP':[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19],pattern:[1,2,3,4],'PIN DEC SINGEL':[1,2,3,4,5],IOMUX:[1,2,3,4,5,6,7,8,9,10],OPA:[1,2,3,4,5,6,7,8,9],PVD:[1,2,3,4,5,6,7,8],DAC:[1,2,3,4,5],ADC:[1,2,3,4,5],FREQ:[1,2,3,4,5,6,7]};
     const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2005,6 +2024,7 @@ table{font-size:14px;}
           $('item-code').value='';$('item-status').textContent='当前配置尚不能生成代码，请处理以下问题：';
           $('item-errors').innerHTML=(result.diagnostics||[]).map(d=>'<p>'+esc([d.provenance?.sheet,d.provenance?.coordinate,d.message].filter(Boolean).join(' · '))+'</p>').join('');
         }
+        if(typeof result.roundtripNotice==='string'&&result.roundtripNotice.trim())$('item-status').textContent+='\n'+result.roundtripNotice;
       }catch(e){if(model.itemWanted===view){$('item-code').value='';$('item-status').textContent='暂时无法预览：'+e.message;}}
       finally{model.itemDone=view.key;model.itemInFlight=false;queueItemPreview();}
     }

@@ -25,7 +25,7 @@ class NativeTargetRenderError(ValueError):
 class NativeTargetRenderer:
     """Build and materialize one complete target without legacy writers."""
 
-    def __init__(self, workbook_model, platform_roots: Mapping[str, Path], *, scan_bindings: ScanBindingSet | None = None, swd_bindings=None) -> None:
+    def __init__(self, workbook_model, platform_roots: Mapping[str, Path], *, scan_bindings: ScanBindingSet | None = None, swd_bindings=None, roundtrip_profile=None) -> None:
         self._workbook = workbook_model
         self._roots = {
             str(platform).casefold(): Path(root).resolve()
@@ -33,6 +33,7 @@ class NativeTargetRenderer:
         }
         self._scan_bindings = scan_bindings
         self._swd_bindings = swd_bindings
+        self._roundtrip_profile = roundtrip_profile
 
     def __call__(
         self, compilation, context: TargetRenderContext
@@ -68,13 +69,15 @@ class NativeTargetRenderer:
             producer = SwdPatternProducer(self._swd_bindings, producer)
         if self._scan_bindings is not None:
             producer = ScanArtifactProducer(self._scan_bindings, producer)
-        return build_native_target_plan(
+        plan = build_native_target_plan(
             compilation,
             context.target,
             facts,
             producer,
             self._scan_bindings,
         )
+        from program_gen.roundtrip_assembly import assemble_roundtrip
+        return assemble_roundtrip(plan, compilation, self._roundtrip_profile, facts=facts)
 
 
 __all__ = ["NativeTargetRenderError", "NativeTargetRenderer"]
