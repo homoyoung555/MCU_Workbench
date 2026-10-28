@@ -343,6 +343,17 @@ def profile_from_json(raw):
         rebuilt = compile_profile(analysis, ids, {c['id']: c['mode'] for c in data['changes']}, data['name'], True)
         if rebuilt['binding'] != data['binding']:
             raise ValueError('回导针卡指纹不一致')
+        # Omission records are audit information, never executable changes.
+        omitted = data.get('omitted', [])
+        unsupported = data.get('unsupported', [])
+        if not isinstance(omitted, list) or not all(isinstance(v, str) for v in omitted):
+            raise ValueError('回导遗漏记录无效')
+        if not isinstance(unsupported, list) or not all(
+                isinstance(v, dict) and isinstance(v.get('name'), str)
+                and isinstance(v.get('reason'), str) for v in unsupported):
+            raise ValueError('回导不支持项记录无效')
+        rebuilt['omitted'] = list(dict.fromkeys(omitted + rebuilt['omitted']))
+        rebuilt['unsupported'] = unsupported + [v for v in rebuilt['unsupported'] if v not in unsupported]
         # Imported JSON never inherits someone else's validation or decisions.
         return rebuilt
     except (KeyError, TypeError, AttributeError, UnicodeError, zipfile.BadZipFile) as error:

@@ -283,3 +283,14 @@ def test_pin_change_is_visible_as_unsupported_instead_of_hiding_other_difference
     stored = compile_profile(analysis, [c['id'] for c in analysis['changes']], {}, 'Pins', True)
     assert '8,AVE' in source(apply_profile(plan(), stored))
     assert not any(n == 'pat/pin.dec' for n in stored['baseFiles'])
+
+
+def test_json_reimport_preserves_explicitly_omitted_and_unsupported_audit():
+    edited = BASE.replace('16,AVE', '8,AVE').replace('WAIT(1mS);', 'WAIT(7mS);').replace('int value[MAX_SITE];', 'int value[MAX_SITE+1];')
+    analysis = analyze_packages(package(), package(edited), TARGET)
+    selected = [c['id'] for c in analysis['changes'] if c['name'] == 'My_Verify']
+    stored = compile_profile(analysis, selected, {}, 'Partial', True)
+    assert stored['omitted'] and stored['unsupported']
+    restored = profile_from_json(json.dumps(stored).encode())
+    assert restored['omitted'] == stored['omitted']
+    assert restored['unsupported'] == stored['unsupported']
