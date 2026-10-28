@@ -296,6 +296,22 @@ class ChromaSkeletonSyntax:
         rail = "+".join(self._facts.force_rails)
         kp_on = "  SET_CBIT(KP,ON,2mS);\r\n" if self._facts.kp_channel else ""
         kp_off = "  SET_CBIT(KP,OFF,2mS);\r\n" if self._facts.kp_channel else ""
+        def power_on(name, force_rails, isolated_pin=None):
+            from program_gen.platforms.chroma.measurement import mldps_release
+            isolate = ''.join(line+'\r\n' for line in mldps_release(isolated_pin)) if isolated_pin else ''
+            return (
+                f"{name}(double vccVolt)\r\n{{\r\n" + kp_on + isolate +
+                "  RELAY_ON(IO_ALLPINS,PDCL,2mS);\r\n"
+                f"  FORCE_V_MLDPS({force_rails},vccVolt,@6V,@500mA,200mA,NORM,ON,2mS);\r\n"
+                "  PIN_MODE(IO_ALLPINS,NRZ,EDGE,ENABLE,IO_NRZ,OFF);\r\n"
+                f"  PIN_MODE({self._facts.clk_pin},RZ,EDGE,ENABLE,IO_NRZ,OFF);\r\n"
+                "  if(vccVolt==VCC_MIN)\r\n  {\r\n    LEVELS(MIN_LVL,3mS);\r\n  }\r\n"
+                "  else if(vccVolt==VCC_MAX)\r\n  {\r\n    LEVELS(MAX_LVL,3mS);\r\n  }\r\n"
+                "  else\r\n  {\r\n    LEVELS(TYP_LVL,3mS);\r\n  }\r\n"
+                "  WAIT(10mS);\r\n}\r\n\r\n"
+            )
+        measurement_power = ''.join(power_on(plan.name,'+'.join(plan.force_rails),plan.isolated_pin)
+            for plan in getattr(self._facts,'measurement_power_helpers',()))
         off = (
             "  LEVELS(RST_LVL,3mS);\r\n"
             "  PIN_MODE(IO_ALLPINS,NRZ,EDGE,ENABLE,IO_NRZ,OFF);\r\n"
@@ -308,15 +324,7 @@ class ChromaSkeletonSyntax:
             "// Session/Power baseline\r\n"
             "test_end()\r\n{\r\n" + off + "}\r\n\r\n"
             "RELEASE()\r\n{\r\n" + off + "}\r\n\r\n"
-            "POWER_ON(double vccVolt)\r\n{\r\n" + kp_on +
-            "  RELAY_ON(IO_ALLPINS,PDCL,2mS);\r\n"
-            f"  FORCE_V_MLDPS({rail},vccVolt,@6V,@500mA,200mA,NORM,ON,2mS);\r\n"
-            "  PIN_MODE(IO_ALLPINS,NRZ,EDGE,ENABLE,IO_NRZ,OFF);\r\n"
-            f"  PIN_MODE({self._facts.clk_pin},RZ,EDGE,ENABLE,IO_NRZ,OFF);\r\n"
-            "  if(vccVolt==VCC_MIN)\r\n  {\r\n    LEVELS(MIN_LVL,3mS);\r\n  }\r\n"
-            "  else if(vccVolt==VCC_MAX)\r\n  {\r\n    LEVELS(MAX_LVL,3mS);\r\n  }\r\n"
-            "  else\r\n  {\r\n    LEVELS(TYP_LVL,3mS);\r\n  }\r\n"
-            "  WAIT(10mS);\r\n}\r\n\r\n"
+            + power_on('POWER_ON',rail) + measurement_power +
             "POWER_OFF()\r\n{\r\n" + off + kp_off + "}\r\n\r\n"
         )
 

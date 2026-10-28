@@ -1,12 +1,25 @@
 """Project long resource identifiers at the Chroma output boundary."""
 from dataclasses import replace
-import hashlib
 import json
 from pathlib import PurePosixPath
 import re
 from program_gen.render_plan import ArtifactPlan, RenderPlan
 
-MAX_PATTERN_NAME = 24  # Conservative output budget, including room for generated aliases.
+MAX_PATTERN_NAME = 32  # Confirmed tester limit; preserve existing names up to this length.
+
+
+def _readable_alias(name):
+    candidate = name
+    for old, new in (('_SWD_FREQ_', '_SWD_F_'), ('_MODE', '_M'), ('_DIV', '_D'),
+                     ('_SWD_', '_S_'), ('_VERIFY', '_VFY'), ('_DEFAULT', '_DEF'),
+                     ('_PROGRAM', '_PGM'), ('_FACTORY', '_FACT'), ('_FREQUENCY', '_FREQ')):
+        candidate = re.sub(re.escape(old), new, candidate, flags=re.I)
+        if len(candidate) <= MAX_PATTERN_NAME:
+            return candidate
+    # Keep recognizable start/end tokens, including trailing mode/divider values.
+    if len(candidate) > MAX_PATTERN_NAME:
+        candidate = candidate[:16].rstrip('_') + '_' + candidate[-15:].lstrip('_')
+    return candidate
 
 
 def shorten_pattern_names(plan):
@@ -16,11 +29,12 @@ def shorten_pattern_names(plan):
     mapping = {}
     for name in sorted(names):
         if len(name) <= MAX_PATTERN_NAME: continue
-        readable = name.replace('_SWD_FREQ_', '_F_').replace('_SWD_', '_S_')
-        candidate = readable if len(readable) <= MAX_PATTERN_NAME else name[:15] + '_' + hashlib.sha256(name.encode()).hexdigest()[:8]
-        if candidate.casefold() in occupied:
-            candidate = name[:15] + '_' + hashlib.sha256(name.encode()).hexdigest()[:8]
-        if candidate.casefold() in occupied: raise ValueError('CHROMA.PATTERN.NAME_COLLISION: ' + name)
+        candidate = _readable_alias(name)
+        number = 2
+        while candidate.casefold() in occupied:
+            suffix = '_' + str(number)
+            candidate = _readable_alias(name)[:MAX_PATTERN_NAME-len(suffix)].rstrip('_') + suffix
+            number += 1
         occupied.add(candidate.casefold()); mapping[name] = candidate
     if not mapping: return plan
     def project(data):

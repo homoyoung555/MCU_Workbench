@@ -7,6 +7,7 @@ from enum import Enum
 import re
 
 from program_gen.core.run_pattern import PatternResourceRef, RunPatternPlan
+from program_gen.core.measurement_resource import MeasurementResource, MldpsForcePlan, PpmuForcePlan
 
 
 class VerifyModulePlanError(ValueError):
@@ -87,6 +88,10 @@ class JudgeMeasurementPlan:
     settle: str
     alias: str
     limit_source: str = "FLOW"
+    resource: MeasurementResource = MeasurementResource.PPMU
+    mldps_settings: MldpsForcePlan | None = None
+    ppmu_settings: PpmuForcePlan | None = None
+    sample_count: int = 16
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, JudgeMeasurementKind):

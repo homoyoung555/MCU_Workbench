@@ -31,7 +31,7 @@ class PumpPlanTests(unittest.TestCase):
               {'item': 'Pump', 'pattern': 'trim mode', 'description': 'unfinished mode'},
               {'pattern': 'trim dac', 'addr': '0000001', 'description': '3,DAC[3:0]=001x\n7,STATIC[3:0]=1111'},
               {'item': 'Other', 'pattern': 'pump dac', 'addr': '0000001', 'description': '7,BIAS[3:0]=1010*'},
-              {'item': 'Unselected', 'pattern': 'pump dac', 'description': 'unfinished'},
+              {'item': 'Unselected', 'pattern': 'trim dac', 'description': 'unfinished'},
               {'pattern': 'set_all_final_vposp', 'description': 'obsolete'}]
         w=fixture(rows, [{'item':'PUMP','PUMP':' yes '}, {'item':'Other','PUMP':'YES'}, {'item':'Pump','PUMP':'yes'}])
         with self.assertRaises(fbist.FbistPatternCompileError): fbist.compile_fbist_pattern_plan(w,w.dataframe('FLOW'))

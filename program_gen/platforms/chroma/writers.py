@@ -3703,7 +3703,7 @@ def os_write(code_name, f, plan):
                     f.write('    TEST_NUM++;\n    TEST_NO( TEST_NUM);DATALOG_MSG = "OS_TEST_VDD";\n')
                     f.write("    //MEAS_V_MLDPS(" + rail + ",2mS, 4, AVE, 50uS);\n    MEAS_V_MLDPS(" + rail + ",2mS);\n")
                     f.write("    FORCE_I_MLDPS(" + rail + ",0uA,@25mA,@6V,2V,NORM,ON,2mS);\n\n")
-                    f.write("    SOCKET_INC(FRZ_OFF)\n    {\n      vmeas[SOCKET]=RESULT_MLDPS_EX(SOCKET," + rail + ");\n    }\n")
+                    f.write("    SOCKET_INC(FRZ_OFF)\n    {\n      vmeas[SOCKET]=RESULT_MLDPS(SOCKET," + rail + ");\n    }\n")
                     f.write('    JUDGE_VARIABLE_MS(vmeas,-1.2V,-0.2V,"OS_TEST_VDD");\n\n')
                     f.write("    FORCE_V_MLDPS(" + rail + ",0V,@6V,@500mA,500mA,NORM,OFF,2mS);\n")
                     if has_kp:

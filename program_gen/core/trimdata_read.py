@@ -109,11 +109,13 @@ def compile_trimdata_read_plan(
     )
     modules = tuple(operation.module for operation in operations)
     segments = _segment_modules(modules, excel_row)
-    pumps = _compile_pumps(trim_data_plan, addr_map_catalog, cp=cp)
+    labels = compile_fbist_label_catalog(fbist_plan)
+    pumps = _compile_pumps(
+        trim_data_plan, addr_map_catalog, fbist_plan, labels, cp=cp,
+    )
     pump_plans = tuple(
         PumpDacPlan(pump.item, logical_dac_final_symbol(pump.item)) for pump in pumps
     )
-    labels = compile_fbist_label_catalog(fbist_plan)
     snapshot = SetVpospSnapshot()
     steps = []
     segment_pages: dict[int, tuple[str, ...]] = {}
@@ -135,7 +137,11 @@ def compile_trimdata_read_plan(
                     addr_map_catalog.capture_layout(page, read_bit=read_bit, cp=cp),
                 )
                 for page in pages
+                # Fixed-only pages have no runtime registers to recover. Their
+                # complete default image still participates in LOADMAP/CHECKOTP.
+                if _page_names(flash_labels, page).capture_pattern is not None
             )
+            _validate_standalone_pump_capture(pumps, trim_data_plan, page_plans, cp=cp)
             module_plan = ReadOtpMapPlan(cp, page_plans, pumps, fbist_plan.swd_pin, int(read_bit))
             snapshot = snapshot.invalidate(pump.item for pump in pump_plans)
         elif module == "LOADMAP":
@@ -220,9 +226,9 @@ def _page_names(contract: FlashLabelContract, page: str):
         raise TrimdataReadCompileError(
             "TRIMDATA_READ.PAGE.PATTERN_MISSING", f"{page} has no Flash Label contract"
         ) from error
-    if not names.capture_pattern or not names.program_pattern or not names.read_pattern:
+    if not names.program_pattern or not names.read_pattern:
         raise TrimdataReadCompileError(
-            "TRIMDATA_READ.PAGE.PATTERN_INCOMPLETE", f"{page} lacks capture/program/read Pattern"
+            "TRIMDATA_READ.PAGE.PATTERN_INCOMPLETE", f"{page} lacks program/read Pattern"
         )
     return names
 
@@ -242,7 +248,7 @@ def _run(name: str | None, purpose: str = "execute") -> RunPatternPlan:
     )
 
 
-def _compile_pumps(trim_data_plan, addr_map_catalog, *, cp):
+def _compile_pumps(trim_data_plan, addr_map_catalog, fbist_plan, labels, *, cp):
     selected = {}
     for binding in trim_data_plan.bindings:
         if not binding.pump:
@@ -253,32 +259,83 @@ def _compile_pumps(trim_data_plan, addr_map_catalog, *, cp):
             selected[key] = binding
     result = []
     for binding in selected.values():
-        candidates = addr_map_catalog.selected_storage_fields("trim", binding.item)
-        layouts = tuple(
-            field for field in (candidates if candidates is not None else addr_map_catalog.fields)
-            if field.register_layout.applies_to(cp)
-            and addr_map_catalog.matches_trim(cp, binding.item, field)
+        layouts = _pump_layouts(binding.item, addr_map_catalog, cp=cp)
+        result.append(_pump_binding(binding.item, binding.dac_final_symbol, layouts))
+    for item in fbist_plan.pump_items:
+        key = logical_item_key(item)
+        if key in selected:
+            continue
+        item_labels = tuple(
+            label for label in labels
+            if label.dynamic and logical_item_key(label.item) == key
         )
-        if not layouts:
+        if not item_labels:
             raise TrimdataReadCompileError(
-                "TRIMDATA_READ.PUMP.REG_MISSING", f"{cp} Pump {binding.item} has no REG fallback"
+                "TRIMDATA_READ.PUMP.LABEL_MISSING", f"{cp} Pump {item} has no dynamic label"
             )
-        if addr_map_catalog.has_trim_storage_mapping(binding.item):
-            layouts = tuple(sorted(
-                layouts,
-                key=lambda field: (field.page.casefold(), field.register.casefold(), field.lsb, field.name.casefold()),
-            ))
-        result.append(PumpBinding(
-            binding.item, layouts[0],
-            (
-                DacValueSource(DacValueSourceKind.CURRENT_DAC_FINAL, symbol=binding.dac_final_symbol),
-                *(DacValueSource(
-                    DacValueSourceKind.RESTORED_REG, register=layout.register,
-                    lsb=layout.lsb, width=layout.width,
-                ) for layout in layouts),
-            ),
-        ))
+        # 独立 Pump 没有 FLOW Trim 绑定，必须由逻辑项唯一确定回读字段。
+        item = item_labels[0].item
+        layouts = _pump_layouts(item, addr_map_catalog, cp=cp)
+        if len(layouts) != 1:
+            raise TrimdataReadCompileError(
+                "TRIMDATA_READ.PUMP.REG_AMBIGUOUS",
+                f"{cp} standalone Pump {item} has {len(layouts)} REG fallbacks",
+            )
+        if any(label.bit_width != layouts[0].width for label in item_labels):
+            raise TrimdataReadCompileError(
+                "TRIMDATA_READ.PUMP.WIDTH_MISMATCH",
+                f"{cp} standalone Pump {item} storage width {layouts[0].width} "
+                "does not match every dynamic label",
+            )
+        result.append(_pump_binding(item, logical_dac_final_symbol(item), layouts))
     return tuple(result)
+
+
+def _pump_layouts(item, addr_map_catalog, *, cp):
+    candidates = addr_map_catalog.selected_storage_fields("trim", item)
+    layouts = tuple(
+        field for field in (candidates if candidates is not None else addr_map_catalog.fields)
+        if field.register_layout.applies_to(cp)
+        and addr_map_catalog.matches_trim(cp, item, field)
+    )
+    if not layouts:
+        raise TrimdataReadCompileError(
+            "TRIMDATA_READ.PUMP.REG_MISSING", f"{cp} Pump {item} has no REG fallback"
+        )
+    if addr_map_catalog.has_trim_storage_mapping(item):
+        layouts = tuple(sorted(
+            layouts,
+            key=lambda field: (field.page.casefold(), field.register.casefold(), field.lsb, field.name.casefold()),
+        ))
+    return layouts
+
+
+def _pump_binding(item, symbol, layouts):
+    return PumpBinding(
+        item, layouts[0],
+        (
+            DacValueSource(DacValueSourceKind.CURRENT_DAC_FINAL, symbol=symbol),
+            *(DacValueSource(
+                DacValueSourceKind.RESTORED_REG, register=layout.register,
+                lsb=layout.lsb, width=layout.width,
+            ) for layout in layouts),
+        ),
+    )
+
+
+def _validate_standalone_pump_capture(pumps, trim_data_plan, pages, *, cp):
+    trim_items = {logical_item_key(binding.item) for binding in trim_data_plan.bindings if binding.pump}
+    captured = {(entry.page.casefold(), entry.register.casefold())
+                for page in pages for entry in page.layout}
+    for pump in pumps:
+        if logical_item_key(pump.item) in trim_items:
+            continue
+        if (pump.field.page.casefold(), pump.field.register.casefold()) not in captured:
+            raise TrimdataReadCompileError(
+                "TRIMDATA_READ.PUMP.CAPTURE_MISSING",
+                f"{cp} standalone Pump {pump.item} REG {pump.field.register} "
+                "is outside the READOTPMAP capture",
+            )
 
 
 __all__ = [

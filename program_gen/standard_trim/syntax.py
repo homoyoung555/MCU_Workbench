@@ -14,12 +14,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Optional, Tuple
 
+from program_gen.core.measurement_resource import MeasurementResource, MldpsForcePlan, PpmuForcePlan
+from program_gen.platforms.chroma.measurement import (
+    mldps_force,
+    mldps_measure,
+    mldps_release,
+    mldps_result,
+    power_on_name,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ChromaSyntax:
     """Chroma PLN function-block statement forms (C-like)."""
 
     platform: str = "chroma"
+    resource: MeasurementResource = MeasurementResource.PPMU
+    mldps_settings: MldpsForcePlan | None = None
+    ppmu_settings: PpmuForcePlan | None = None
 
     def function_header(self, render_name: str) -> str:
         return f"{render_name}()"
@@ -46,8 +58,9 @@ class ChromaSyntax:
             "",
         )
 
-    def power_on(self, rail: str) -> str:
-        return f"  POWER_ON({rail});"
+    def power_on(self, rail: str, family: str = "", pin: str = "") -> str:
+        helper = power_on_name(self.resource, family, pin)
+        return f"  {helper}({rail});"
 
     def power_off(self) -> str:
         return "  POWER_OFF();"
@@ -73,10 +86,15 @@ class ChromaSyntax:
     def ppmu_release(
         self, pin: str, family: str, requires_reset: bool
     ) -> Tuple[str, ...]:
+        if self.resource == MeasurementResource.MLDPS:
+            return mldps_release(pin)
         lines = []
         if requires_reset:
             if family == "CURRENT":
-                lines.append(f"  FORCE_V_PPMU({pin}, 0V, ,@2uA, , 2mS);")
+                if self.ppmu_settings is None:
+                    raise ValueError('PPMU.FORCE.PLAN_MISSING')
+                token = self.ppmu_settings.final_current_range
+                lines.append(f"  FORCE_V_PPMU({pin}, 0V, ,{token}, , 2mS);")
             else:
                 lines.append(
                     f"  FORCE_I_PPMU({pin}, 0uA, @2uA, ,6V, -2V ,3mS);"
@@ -84,27 +102,48 @@ class ChromaSyntax:
         lines.append(f"  RELAY_OFF({pin}, PPMU_PDCL, 2mS);")
         return tuple(lines)
 
-    def measurement_force(self, family: str, pin: str, force: str) -> str:
+    def measurement_force(
+        self, family: str, pin: str, force: str, *,
+        low: float = 0, high: float = 0, unit: str = "uA", search: bool = False,
+    ) -> str:
         if family == "FREQUENCY":
             return self.frequency_force(pin)
+        if self.resource == MeasurementResource.MLDPS:
+            return mldps_force(family, pin, force, settings=self.mldps_settings)
+        settings = self.ppmu_settings
+        if settings is None:
+            raise ValueError('PPMU.FORCE.PLAN_MISSING')
+        if settings.error:
+            raise ValueError(settings.error)
+        token = settings.search_current_range if search else settings.final_current_range
         if family == "VOLTAGE":
-            return f"  FORCE_I_PPMU({pin}, {force}, @2uA, ,6V, -2V ,3mS);"
+            return f"  FORCE_I_PPMU({pin}, {force}, {token}, ,6V, -2V ,3mS);"
         if family == "CURRENT":
-            return f"  FORCE_V_PPMU({pin}, {force}, ,@2uA, , 2mS);"
+            return f"  FORCE_V_PPMU({pin}, {force}, ,{token}, , 2mS);"
         raise ValueError(f"unsupported measurement family {family!r}")
 
     def measure(self, family: str, pin: str, gate: str, settle: str) -> str:
         if family == "FREQUENCY":
             return self.measure_frequency(pin, gate, settle)
+        if self.resource == MeasurementResource.MLDPS:
+            return mldps_measure(family, pin, settle)
         operation = "V" if family == "VOLTAGE" else "I"
         return f"    MEAS_{operation}_PPMU({pin}, 2mS, 16, AVE, {settle});"
+
+    def result_expression(self, pin: str) -> str:
+        if self.resource == MeasurementResource.MLDPS:
+            return mldps_result(pin)
+        return f"RESULT_PIN(SOCKET, {pin})"
 
     def result(self, family: str, pin: str) -> str:
         if family == "FREQUENCY":
             return self.result_frequency(pin)
+        expression = self.result_expression(pin)
         if family == "VOLTAGE":
-            return f"      trimValue[SOCKET] = RESULT_PIN(SOCKET, {pin});"
-        return f"      trimValue[SOCKET] = RESULT_PIN(SOCKET, {pin})*1000000; //uA"
+            return f"      trimValue[SOCKET] = {expression};"
+        scale = self.ppmu_settings.result_multiplier if self.ppmu_settings else 1e6
+        suffix = {1e9:'nA',1e6:'uA',1e3:'mA',1:'A'}[scale]
+        return f"      trimValue[SOCKET] = {expression}*{int(scale)}; //{suffix}"
 
     def judge_measurement(
         self, family: str, pin: str, low: float, high: float, unit: str,

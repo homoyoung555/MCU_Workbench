@@ -54,6 +54,8 @@ CP1 的 Memory Wakeup 消费 Final DAC 并拼接运行期 REG；随后 Trimdata 
 Trimdata Write Read 提交 CP1 的 Trim Data 字段；目标页可以包含 UID，因为 UID 页也可能存放 Trim DAC。此节点写入 UID 页中的 Trim 字段，Verify、ID 和 Pass Flag 等字段仍由后续 PGM CP1 ID 补写。
 
 **Set All Final Vposp**：
+Pattern 中的 `pump dac` 动态字段独立声明汇总目标，无需对应 FLOW Trim 项；FLOW `PUMP=yes` 仍负责把该 item 的动态 `trim dac` 字段加入汇总。同一 item 可对应多个 FB 地址/字段，统一使用该 item 的逐 Site DAC 值。无 Trim producer 的 Pump 必须由 item 或显式存储映射唯一关联到适用 CP 的 ADDR_MAP 字段，字段位宽必须匹配；首次准备前尚未回读时，以 `CP Data[31:0]` 的真实默认位初始化运行时 DAC 变量，后续 READOTPMAP 恢复逐 Site 值。默认值仅初始化一次，不覆盖回读或后续 dirty 更新。旧的同名固定汇总块不作为生成输入。
+
 公开 Recipe Module `SETVPOSP` 管理两个不同状态。**VPOSP Pattern 准备态**表示当前 Pump DAC 已动态写入测试机侧 `set_all_final_vposp` Pattern Memory；它不受 DUT 上下电或退出 FBIST mode 影响。**VPOSP 芯片加载态**表示 RUN 该 Pattern 后，内容已实际加载到芯片寄存器；它只在当前上电和 FBIST 会话内有效，DUT 下电或退出 FBIST mode 后失效。用于 Vposp/Vpose/Vnegp/Vnege 等 Trim/Verify 电气条件时，dirty 调用只建立准备态，clean 调用可 RUN 并建立芯片加载态；用于 NM/OTP Flash Pattern 消费链时只建立准备态，由消费者在进入 FBIST mode 后 RUN 一次，再执行同一会话内的 Flash Pattern。用途必须由上层 typed Plan 显式声明，平台 Adapter 不按 item 名推断。当前 CP 有现场 DAC_FINAL 时直接使用，否则从 Read OTP Map 已恢复的 REG 中按 ADDR_MAP 提取；各 Site 使用自己的值。
 
 **Run Pattern**：
@@ -384,6 +386,8 @@ Typed Kind `OS` 的默认 Effective Recipe 为单一 `OS_TEST`。该主体内部
 
 **Standard Trim**：
 电压、电流、频率 target 驱动的普通 Trim 统一属于 Typed Kind `STANDARD_TRIM`，测量族只是计划参数。默认 Effective Recipe 为 `ENTER-TRIM-JUDGE`：ENTER 解析模式 Pattern；TRIM 负责 DAC 搜索域/变体及逐点 Set DAC、可选 PE、测量并产出 DAC_FINAL；JUDGE 负责最终 DAC 测量、Limit 和 Datalog。`DEPEND/DAC_ADJ` 可选，显式 Recipe 只按模块契约校验而不受固定组合白名单限制。`DAC_ADJ` 是共享 Recipe Module，不归 Standard Trim 私有。`OTP/UID/PUMP` 仅声明 DAC_FINAL 后续用途，不暗加 COMMIT、PGMOTP 或 SETVPOSP。
+
+普通模拟 Trim/Verify 的测试机资源由所用 PIN DEC 的实际通道决定，不由 item、管脚名称或测试流程所属 CP 推断。ProductCompiler 复用 pin.dec 的通道类型解析，按平台/CP/LAB或Production一次编译资源、MLDPS Force量程及上电计划，写入既有产品计划；原生注册入口仅选择已编译的目标计划，下层 Adapter 不重读针卡或解析 Force 字符串。Chroma IO 使用 PPMU，DPS 使用 MLDPS；测 DUT 电压输出的 DPS 脚在该项上电计划中排除外供，随后按已编译的 FI 条件测量，逐 Site 从 MLDPS 读取结果并释放。Shmoo 所有点的资源与上电依赖一起闭合。CP1 流程换用 CP3 针卡仅改变实际连接及通信脚，不改变 CP1 的 Recipe、搜索域、判限和存储语义。2026-10-26本地生成与主机回归已覆盖，机台编译由用户执行。
 
 `DEPEND`、`DAC_WRITE`、`SETVPOSP` 共用同一 DAC 来源解析规则：在当前 FLOW 位置已经由当前 CP 产生的 DAC_FINAL 优先，否则使用已建立 ADDR_MAP Page Image/REG 中恢复的值；位于后续 Flow 的生产者不可提前消费。无来源时报 ERROR；多个物理恢复候选必须能证明一致或在运行时校验一致，禁止任选其一。`DEPEND` 内部调用目标 item 的 Set DAC Helper，填写人不提供恢复参数。
 

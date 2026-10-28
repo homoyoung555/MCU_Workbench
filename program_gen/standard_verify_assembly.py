@@ -5,6 +5,8 @@ from dataclasses import replace
 from program_gen.registered_recipe_modules import NATIVE_RECIPE_MODULE_REGISTRY
 from program_gen.core.fbist_pattern_plan import compile_fbist_writable_field_catalog
 from program_gen.core.verify_modules import JudgeMeasurementKind
+from program_gen.core.measurement_resource import MeasurementResource
+from program_gen.platforms.chroma.measurement import mldps_release, power_on_name
 from program_gen.recipe_module_registry import RecipeModuleEmission
 from program_gen.render_plan import (
     ProgramContribution,
@@ -249,8 +251,9 @@ def _render_body(name, plan, emissions, platform: str, hardware_bin: str | None)
     )
     if platform == "chroma":
         lines = [f"{name}()", "{", f"  TEST_NUM={plan.test_number};"]
-        lines.append(f"  POWER_ON({plan.initial_power_profile});")
-        if measurement.kind is not JudgeMeasurementKind.FREQUENCY:
+        power = power_on_name(measurement.resource,measurement.kind.value,measurement.pin)
+        lines.append(f"  {power}({plan.initial_power_profile});")
+        if measurement.kind is not JudgeMeasurementKind.FREQUENCY and measurement.resource == MeasurementResource.PPMU:
             lines.append(f"  RELAY_ON({measurement.pin},PPMU_PDCL,2mS);")
         lines.extend(statements)
         if measurement.kind is JudgeMeasurementKind.FREQUENCY:
@@ -305,8 +308,9 @@ def _render_shmoo_body(
         lines = [f"{name}()", "{", f"  TEST_NUM={plan.test_number};"]
         for point, (active, restore) in zip(plan.shmoo.points, point_emissions):
             measurement = _point_measurement(point)
-            lines.append(f"  POWER_ON({plan.initial_power_profile});")
-            if measurement.kind is not JudgeMeasurementKind.FREQUENCY:
+            power = power_on_name(measurement.resource,measurement.kind.value,measurement.pin)
+            lines.append(f"  {power}({plan.initial_power_profile});")
+            if measurement.kind is not JudgeMeasurementKind.FREQUENCY and measurement.resource == MeasurementResource.PPMU:
                 lines.append(f"  RELAY_ON({measurement.pin},PPMU_PDCL,2mS);")
             lines.extend(
                 line for emission in active for line in emission.statements
@@ -359,6 +363,8 @@ def _render_shmoo_loop_body(
     if not points or plan.shmoo.consumer_module != "ENTER":
         return None
     measurements = tuple(_point_measurement(point) for point in points)
+    if platform == 'chroma' and any(m.resource == MeasurementResource.MLDPS for m in measurements):
+        return None
     if any(
         measurement.kind is JudgeMeasurementKind.FREQUENCY
         for measurement in measurements
@@ -516,6 +522,8 @@ def _point_measurement(point):
 def _chroma_cleanup(measurement):
     if measurement.kind is JudgeMeasurementKind.FREQUENCY:
         return (f"  SET_TFTM_MODE({measurement.pin}, SCHMITT_OFF);",)
+    if measurement.resource == MeasurementResource.MLDPS:
+        return mldps_release(measurement.pin)
     lines = []
     if measurement.requires_zero_reset:
         if measurement.kind is JudgeMeasurementKind.CURRENT:

@@ -42,3 +42,17 @@ class ResultExportModuleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MldpsNumericExportTests(unittest.TestCase):
+    def test_all_export_formats_read_numeric_mldps_result(self):
+        from program_gen.core.measurement_resource import MeasurementResource
+        for format in ResultExportFormat:
+            plan=ResultExportModulePlan('CP1:VREFBUF','VREFBUF_EXPORT',1,'VREFP',
+                format,'double' if format is ResultExportFormat.RAW else 'int',MeasurementResource.MLDPS)
+            body='\n'.join(NATIVE_RECIPE_MODULE_REGISTRY.emit('EXPORT',plan,'chroma').statements)
+            self.assertIn('RESULT_MLDPS(SOCKET, VREFP)',body)
+            self.assertNotIn('RESULT_MLDPS_EX',body)
+
+
+if __name__ == "__main__":unittest.main()

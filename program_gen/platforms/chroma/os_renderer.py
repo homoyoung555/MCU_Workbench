@@ -103,6 +103,7 @@ def _render_power_rail_os_cp12(lines, context, has_kp) -> None:
             lines.append(
                 f"    FORCE_I_MLDPS({rail},-100uA,@25mA,@6V,2V,NORM,ON,2mS);\n"
             )
+            lines.append("    WAIT(10mS); // Allow power-rail capacitance to settle before OS measurement.")
             lines.append(
                 '    TEST_NUM++;\n    TEST_NO( TEST_NUM);DATALOG_MSG = "OS_TEST_VDD";\n'
                 f"    //MEAS_V_MLDPS({rail},2mS, 4, AVE, 50uS);\n"
@@ -110,7 +111,7 @@ def _render_power_rail_os_cp12(lines, context, has_kp) -> None:
                 f"    FORCE_I_MLDPS({rail},0uA,@25mA,@6V,2V,NORM,ON,2mS);\n"
             )
             lines.append(
-                f"    SOCKET_INC(FRZ_OFF)\n    {{\n      vmeas[SOCKET]=RESULT_MLDPS_EX(SOCKET,{rail});\n    }}\n"
+                f"    SOCKET_INC(FRZ_OFF)\n    {{\n      vmeas[SOCKET]=RESULT_MLDPS(SOCKET,{rail});\n    }}\n"
                 '    JUDGE_VARIABLE_MS(vmeas,-1.2V,-0.2V,"OS_TEST_VDD");\n'
             )
             lines.append(
@@ -128,6 +129,7 @@ def _render_power_rail_os_cp3(lines, context) -> None:
         lines.append(f"  FORCE_V_MLDPS({rail},0V,@6V,@500mA,100mA,NORM,OFF,2mS);")
         lines.append("")
         lines.append(f"  FORCE_I_MLDPS({rail},-100uA,@25mA,@6V,2V,NORM,ON,2mS);")
+        lines.append("  WAIT(10mS); // Allow power-rail capacitance to settle before OS measurement.")
         lines.append("")
         lines.append(
             f'  TEST_NUM++;\n  TEST_NO( TEST_NUM);DATALOG_MSG = "OS_TEST_{rail}";\n'

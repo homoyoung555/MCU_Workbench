@@ -1,6 +1,7 @@
 """Compose every typed kind for one target into a complete native RenderPlan."""
 
 from __future__ import annotations
+from dataclasses import replace
 
 from program_gen.platform_program.builder import PlatformProgramBuilder
 from program_gen.platform_program.contracts import ProgramAssemblyInput
@@ -64,6 +65,7 @@ def build_native_target_plan(
     cp_plan = compilation.for_cp(target.cp)
     schedule = cp_plan.canonical_schedule
     catalogs = compilation.plan.catalogs
+    platform_facts = _measurement_power_facts(compilation,target,platform_facts)
     context = TypedKindContext(
         compilation, target, platform_facts, pattern_producer, scan_bindings
     )
@@ -75,7 +77,7 @@ def build_native_target_plan(
     assemblies = []
     for kind in kinds:
         plans = _plans_for_kind(catalogs, kind, target.platform, target.cp,
-                                getattr(compilation, 'pattern_links', ()))
+                                getattr(compilation, 'pattern_links', ()), target.variant)
         if not plans:
             raise NativeTargetCompositionError(
                 "NTC.PLAN.MISSING",
@@ -119,12 +121,13 @@ def build_native_definition_bodies(compilation, target, platform_facts, pattern_
         raise ValueError('NTC.DEFINITION.UNKNOWN')
     keys = {f'{target.platform.casefold()}:{entry.identity}'.casefold()
             for entry in schedule.entries if entry.definition_id == definition.identity}
+    platform_facts = _measurement_power_facts(compilation,target,platform_facts)
     context = TypedKindContext(compilation, target, platform_facts, pattern_producer, scan_bindings)
     if definition.typed_kind in _SYSTEM_KINDS:
         assembly = compile_system_read_assembly(compilation.system_read_specs(target.cp), target, schedule)
     else:
         plans = _plans_for_kind(compilation.plan.catalogs, definition.typed_kind, target.platform, target.cp,
-                                getattr(compilation, 'pattern_links', ()))
+                                getattr(compilation, 'pattern_links', ()), target.variant)
         assembly = NATIVE_TYPED_KIND_REGISTRY.compile(definition.typed_kind, plans, context)
     bodies = tuple(body for body in assembly.bodies if body.ref.semantic_key.casefold() in keys)
     if not bodies or {body.ref.semantic_key.casefold() for body in bodies} != keys:
@@ -139,7 +142,20 @@ def build_native_definition_bodies(compilation, target, platform_facts, pattern_
     return syntax.normalize_bodies(bodies)
 
 
-def _plans_for_kind(catalogs, kind: str, platform: str, cp: str, pattern_links=()) -> tuple:
+def _measurement_target(catalogs, platform, cp, variant):
+    plan = getattr(catalogs,'measurement_target_plans',{}).get(
+        f'{platform.casefold()}:{cp.casefold()}:{str(variant).casefold()}')
+    if plan is not None and plan.error is not None:
+        raise ValueError(plan.error)
+    return plan
+
+
+def _measurement_power_facts(compilation,target,facts):
+    plan = _measurement_target(compilation.plan.catalogs,target.platform,target.cp,target.variant)
+    return replace(facts,measurement_power_helpers=plan.power_on_helpers) if plan is not None else facts
+
+
+def _plans_for_kind(catalogs, kind: str, platform: str, cp: str, pattern_links=(), variant=None) -> tuple:
     if kind in _FIRMWARE_KINDS:
         mapping = catalogs.firmware_test_plans
     elif kind in _PLATFORM_CATALOG_BY_KIND:
@@ -153,6 +169,9 @@ def _plans_for_kind(catalogs, kind: str, platform: str, cp: str, pattern_links=(
             raise NativeTargetCompositionError(
                 "NTC.KIND.UNMAPPED", f"canonical kind {kind!r} has no catalog"
             ) from error
+    target_plan = _measurement_target(catalogs,platform,cp,variant) if variant is not None else None
+    if target_plan is not None and kind in ('STANDARD_TRIM','STANDARD_VERIFY'):
+        mapping = target_plan.trim_specs if kind == 'STANDARD_TRIM' else target_plan.standard_verify_plans
     selected = tuple(
         plan for _row, plan in sorted(mapping.items())
         if str(getattr(plan, "cp", "")).casefold() == str(cp).casefold()

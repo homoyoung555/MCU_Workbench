@@ -19,6 +19,7 @@ from program_gen.core.flash_compare_plan import (
     Scope,
 )
 from program_gen.core.logical_item import logical_dac_final_symbol, logical_item_key
+from program_gen.core.pump_values import compile_pump_value_plans
 from program_gen.core.run_pattern import PatternResourceRef, PatternSpan, RunPatternPlan
 from program_gen.core.set_vposp import (
     PumpDacPlan,
@@ -185,8 +186,25 @@ def compile_flash_window_plans(
             recipe_row = recipe_rows.get(operation.row)
             calls = tuple(getattr(recipe_row, "operations", ()))
             modules = tuple(call.name for call in calls)
+            if ("SETVPOSP" in modules and adjust_plan is None) or (operation.typed_kind == "FLASH_WINDOW" and not modules):
+                pumps = compile_pump_value_plans(
+                    fbist_plan, flow_frame, addr_map, cp=cp,
+                    row=operation.row, recipe_rows=recipe_rows,
+                )
             if operation.typed_kind != "FLASH_WINDOW":
-                if "SETVPOSP" in modules:
+                if "SETVPOSP" in modules and adjust_plan is not None:
+                    # DAC_ADJUST emits only its target fields; other Pumps still
+                    # require their first preparation at a later full consumer.
+                    updated = frozenset(
+                        logical_item_key(update.pump.item)
+                        for step in adjust_plan.steps if step.module == "SETVPOSP"
+                        for update in step.module_plan.updates
+                    )
+                    snapshot = SetVpospSnapshot(
+                        snapshot.prepared_items | updated,
+                        snapshot.dirty_items - updated,
+                    )
+                elif "SETVPOSP" in modules:
                     snapshot = compile_set_vposp_plan(
                         pumps,
                         labels,

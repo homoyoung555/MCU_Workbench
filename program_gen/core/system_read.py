@@ -3,15 +3,62 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import re
 from types import MappingProxyType
 from typing import Mapping
 
 import pandas as pd
 
+from program_gen.core.flash_compare_plan import FlashCompareFacts, FlashComparePass, Scope
+
 
 class SystemReadCompileError(ValueError):
     """VERSION/ADDR_MAP/FLASH_EPR cannot close mandatory read facts."""
+
+
+@dataclass(frozen=True, slots=True)
+class SystemReadPatternPlan:
+    """Compiler-owned capture geometry and register contract; no seed dependency."""
+    output_identity: str
+    facts: FlashCompareFacts
+    scope: Scope
+    passes: tuple[FlashComparePass, ...]
+    page_groups: int
+    groups_per_pass: int
+    dynamic_ra_register: str | None = None
+
+    @property
+    def identity(self) -> str:
+        return hashlib.sha256(repr(self).encode('ascii')).hexdigest().upper()
+
+
+def compile_system_read_pattern_plans(
+    facts: FlashCompareFacts, ra_addresses: tuple[int, ...],
+) -> tuple[SystemReadPatternPlan, ...]:
+    """Close OTP patch windows and NM capture counts once in ProductCompiler."""
+    if not ra_addresses or any(not 0 <= ra <= 0xFF for ra in ra_addresses):
+        raise SystemReadCompileError('SYS.READ.RA_PATCH_RANGE: OTP page RA must fit eight bits')
+    if facts.hardware is None:
+        raise SystemReadCompileError('SYS.READ.HARDWARE_MISSING')
+    ra_registers = tuple(r for r in facts.hardware.registers
+        if any(f.name == 'RA' and f.bit_offset == 0 and f.bit_width >= 8 for f in r.fields))
+    if len(ra_registers) != 1:
+        raise SystemReadCompileError('SYS.READ.RA_PATCH_REGISTER: expected one low-bit RA field')
+    page_groups, remainder = divmod(facts.page_bytes * 8, facts.read_bits)
+    pages_per_bank, bank_remainder = divmod(facts.nm_page_count, facts.bank_count)
+    groups_per_bank = pages_per_bank * page_groups
+    if remainder or bank_remainder or not 1 <= groups_per_bank <= 65536:
+        raise SystemReadCompileError('SYS.READ.CAPTURE_GEOMETRY: unsupported read group count')
+    return (
+        SystemReadPatternPlan('otp_read', facts, Scope.PAGE,
+            (FlashComparePass(0, '01', 1, ra_addresses[0], ('capture',)),),
+            page_groups, page_groups, ra_registers[0].addr_bits),
+        SystemReadPatternPlan('nm_read', facts, Scope.BULK,
+            tuple(FlashComparePass(bank, f'{1 << bank:02b}', 0, 0, ('capture',))
+                  for bank in range(facts.bank_count)),
+            page_groups, groups_per_bank),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,6 +301,7 @@ def _text(value) -> str:
 
 
 __all__ = [
+    "SystemReadPatternPlan", "compile_system_read_pattern_plans",
     "NmDataReadSpec",
     "OtpReadSpec",
     "SystemReadCompileError",

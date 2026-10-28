@@ -536,7 +536,7 @@ class GeneratedPatternProducer:
             )
         else:
             raise ValueError("platform must be chroma or s100")
-        from program_gen.core.flash_compare_renderer import render_flash_compare_plans
+        from program_gen.core.flash_compare_renderer import render_flash_compare_plans, render_system_read_patterns
         from program_gen.core.flash_label_renderer import render_flash_label_plan
 
         fbist = generate_fbist_patterns(compilation.pattern_compilation)
@@ -545,7 +545,8 @@ class GeneratedPatternProducer:
             platform,
         )
         flash_labels = render_flash_label_plan(compilation.flash_label_plan, platform)
-        return cls(fbist, flash, flash_labels, fallback=fallback)
+        system_reads = render_system_read_patterns(compilation.plan.catalogs.system_read_patterns, platform)
+        return cls(fbist, flash, flash_labels, system_reads, fallback=fallback)
 
     def for_target(self, facts) -> "GeneratedPatternProducer":
         fallback = self._fallback

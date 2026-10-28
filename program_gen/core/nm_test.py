@@ -9,6 +9,7 @@ from program_gen.core.fbist_pattern_plan import compile_fbist_label_catalog
 from program_gen.core.flash_compare_plan import BulkCoverage, BulkStrategy, DataKind, Operation, Scope
 from program_gen.core.flash_window import _run
 from program_gen.core.logical_item import logical_dac_final_symbol
+from program_gen.core.pump_values import compile_pump_value_plans
 from program_gen.core.run_pattern import RunPatternPlan
 from program_gen.core.set_vposp import (
     PumpDacPlan, SetVpospPurpose, SetVpospSnapshot, compile_set_vposp_plan,
@@ -70,7 +71,7 @@ _PROFILES = {
 }
 
 
-def compile_main_plans(operations, recipe_rows, flow, flash_requests, fbist_plan, snapshots):
+def compile_main_plans(operations, recipe_rows, flow, flash_requests, fbist_plan, snapshots, *, addr_map=None):
     """Called only by ProductCompiler, with its already-read FLOW and catalogs."""
     plans = {}
     operations = tuple(operation for operation in operations if operation.typed_kind == "MAIN")
@@ -81,6 +82,9 @@ def compile_main_plans(operations, recipe_rows, flow, flash_requests, fbist_plan
     for operation in operations:
         calls = tuple(getattr(recipe_rows.get(operation.row), "operations", ())) or (RecipeCall("NM_TEST"),)
         modules = tuple(call.name for call in calls)
+        if addr_map is not None and "SETVPOSP" in modules:
+            pumps = compile_pump_value_plans(fbist_plan, flow, addr_map,
+                cp=operation.cp, row=operation.row, recipe_rows=recipe_rows)
         if modules not in (("NM_TEST",), ("SETVPOSP", "NM_TEST")):
             raise NmTestCompileError("MAIN.RECIPE.INVALID", f"FLOW!A{operation.row + 2}: {modules}")
         snapshot = snapshots.get(operation.row, SetVpospSnapshot())

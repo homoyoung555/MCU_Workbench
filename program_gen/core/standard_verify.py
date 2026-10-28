@@ -459,9 +459,10 @@ def _module_plans(
         unit=unit,
         gate=_frequency_gate(unit, record.get("target"))
         if kind is JudgeMeasurementKind.FREQUENCY else "2mS",
-        settle="50mS",
+        settle="50mS" if kind is JudgeMeasurementKind.FREQUENCY else "50uS",
         alias=f"{operation.item.lower()}_Final",
         limit_source=limit_source,
+        sample_count=8,
     )
     return enter, JudgePlan(
         operation.item,

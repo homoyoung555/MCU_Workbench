@@ -12,8 +12,9 @@ read at render time into one immutable, workbook-free plan:
   never consulted),
 - the parsed description fields (``start,FIELD[hi:lo]=value``), their 16-bit
   register data, dynamic markers, and label identity,
-- the PUMP aggregation targets (FLOW ``PUMP=yes`` items' ``trim dac`` and
-  ``pump dac`` rows) merged into one ``set_all_final_vposp`` pattern.
+- the PUMP aggregation targets (FLOW ``PUMP=yes`` items' ``trim dac`` fields
+  and standalone ``pump dac`` fields) merged into one ``set_all_final_vposp``
+  pattern.
 
 Generators (Chroma/S100) consume only this plan; they never read a workbook,
 a DataFrame, VERSION, FB MAP, the global ``G``, or the output directory.
@@ -249,7 +250,7 @@ def compile_pump_fbist_pattern_plan(workbook: WorkbookModel) -> FbistPatternGene
             raise FbistPatternCompileError(f"FLOW row {int(index) + 2}: PUMP=yes 必须填写 item")
     plan = _compile_fbist_pattern_plan(workbook, flow, pump_only=True)
     if not plan.pump_items:
-        raise FbistPatternCompileError("FLOW 中没有 PUMP=yes 的 item，无法生成汇总资源")
+        raise FbistPatternCompileError("没有 FLOW PUMP=yes 或 pump dac 的 item，无法生成汇总资源")
     covered = {logical_item_key(target.item) for target in plan.pump_aggregate.targets}
     missing = [item for item in plan.pump_items if item not in covered]
     if missing:
@@ -312,8 +313,10 @@ def _compile_fbist_pattern_plan(
         if isinstance(role_cell, str) and role_cell.strip():
             current_role = role_cell.strip()
 
-        if pump_only and (logical_item_key(current_item) not in pump_items
-                          or current_role not in (_ROLE_TRIM_DAC, _ROLE_PUMP_DAC)):
+        if pump_only and not (
+            current_role == _ROLE_PUMP_DAC
+            or (current_role == _ROLE_TRIM_DAC and logical_item_key(current_item) in pump_items)
+        ):
             rows.append(FbistPatternRow(
                 excel_row, current_item, current_role, None, None,
                 "outside PUMP aggregate", "" if _blank(description) else str(description), (),
@@ -387,6 +390,17 @@ def _compile_fbist_pattern_plan(
         for name in pattern_order
     )
     aggregate = _compile_aggregate(rows, pump_items)
+    standalone_items = tuple(dict.fromkeys(
+        logical_item_key(row.item) for row in rows
+        if not row.excluded and row.role == _ROLE_PUMP_DAC
+    ))
+    covered = {logical_item_key(target.item) for target in aggregate.targets}
+    missing = [item for item in standalone_items if item not in covered]
+    if missing:
+        raise FbistPatternCompileError(
+            "pump dac 的 item 缺少有效的动态 DAC 配置: " + ", ".join(missing)
+        )
+    pump_items = tuple(dict.fromkeys((*pump_items, *standalone_items)))
     return FbistPatternGenerationPlan(
         workbook_identity=workbook.identity,
         clk_pin=clk_pin,
@@ -592,7 +606,7 @@ def _compile_aggregate(rows: tuple[FbistPatternRow, ...], pump_items) -> FbistPu
     for row in rows:
         if row.excluded or row.role not in (_ROLE_TRIM_DAC, _ROLE_PUMP_DAC):
             continue
-        if logical_item_key(row.item) not in pump_items:
+        if row.role == _ROLE_TRIM_DAC and logical_item_key(row.item) not in pump_items:
             continue
         if not any(field.dynamic for field in row.fields):
             continue

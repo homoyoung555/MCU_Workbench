@@ -181,6 +181,8 @@ def compile_runtime_declaration_plan(cp, runtime_state, catalogs) -> RuntimeDecl
     _add_dac_adjust_targets(
         declarations, cp, getattr(catalogs, "dac_adjust_plans", {})
     )
+    for plans in (getattr(runtime_state, "flash_window_plans", {}), getattr(catalogs, "main_plans", {})):
+        _add_set_vposp_dac_final(declarations, cp, plans)
 
     _add_persistence_registers(
         declarations,
@@ -247,6 +249,36 @@ def _add_trim_data_dac_final(declarations, cp: str, trim_data_plan) -> None:
             semantic_ref=semantic_ref,
             sources=(f"TRIM_DATA:{binding.item}:DAC_BITS:{binding.dac_bits}",),
         ))
+
+
+def _add_set_vposp_dac_final(declarations, cp: str, plans) -> None:
+    for plan in plans.values():
+        if plan.cp.casefold() != cp.casefold():
+            continue
+        for step in plan.steps:
+            if step.module != "SETVPOSP":
+                continue
+            for update in step.module_plan.updates:
+                symbol = update.pump.symbol
+                previous = declarations.get(symbol.casefold())
+                if previous is not None:
+                    if (
+                        previous.kind is not DeclarationKind.DAC_FINAL
+                        or previous.value_type.casefold() != "int"
+                        or previous.cardinality is not SymbolCardinality.SITE
+                        or previous.lifetime is not SymbolLifetime.CP
+                    ):
+                        raise DeclarationCompileError(
+                            "DP.DECLARATION.CONFLICT",
+                            f"declaration {symbol!r} conflicts with SETVPOSP consumer",
+                        )
+                    continue
+                _add_declaration(declarations, Declaration(
+                    name=symbol, kind=DeclarationKind.DAC_FINAL, value_type="INT",
+                    bit_width=update.label.bit_width, cardinality=SymbolCardinality.SITE,
+                    lifetime=SymbolLifetime.CP,
+                    sources=(f"SETVPOSP:FLOW:{plan.excel_row}:PUMP:{update.pump.item}",),
+                ))
 
 
 def _add_trimdata_read_dac_final(declarations, cp: str, plans) -> None:
@@ -367,6 +399,16 @@ def _add_persistence_registers(
                     and register.applies_to(cp)
                 )
                 if not matches:
+                    # Fixed-only pages are full Pattern images, not runtime REGs.
+                    # Retain the unresolved error for label pages from another CP.
+                    fixed_image = next((
+                        image for image in catalog.storage_pages
+                        if image.name.casefold() == str(page).strip().casefold()
+                        and any(word.data_type.strip().casefold() == "fixed" for word in image.words)
+                        and all(word.data_type.strip().casefold() != "lable" for word in image.words)
+                    ), None)
+                    if fixed_image is not None:
+                        continue
                     raise DeclarationCompileError(
                         "DP.PERSISTENCE.PAGE_UNRESOLVED",
                         f"FLOW {operation.excel_row} {module} references page {page!r} "

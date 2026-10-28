@@ -11,6 +11,11 @@ import re
 from typing import Dict, Iterable, Optional, Tuple, Union
 
 import pandas as pd
+from program_gen.core.measurement_resource import (
+    MeasurementResource, MldpsForcePlan, PpmuForcePlan, compile_trim_ppmu_force,
+)
+from program_gen.core.run_pattern import PatternResourceRef, PatternSpan, RunPatternPlan
+from program_gen.core.verify_modules import JudgePeWindowPlan, PeWindowKind
 
 from flow_recipe import resolve_recipe_pattern_reference
 from pattern_bundle import PatternCatalog, PatternCompileError, PatternField, compile_pattern_bundles
@@ -168,6 +173,9 @@ class MeasurementPlan:
     search_high_limit: Optional[float]
     sample_timeout_value: Optional[int]
     sample_timeout_unit: Optional[str]
+    resource: MeasurementResource = MeasurementResource.PPMU
+    mldps_settings: MldpsForcePlan | None = None
+    ppmu_settings: PpmuForcePlan | None = None
 
 
 @dataclass(frozen=True)
@@ -204,6 +212,7 @@ class TrimSpec:
     relay: Optional[str]
     test_number: int
     dac_export_symbol: Optional[str] = None
+    pe_window: JudgePeWindowPlan | None = None
 
     @staticmethod
     def operation(
@@ -566,6 +575,7 @@ def _compile_spec(
             write_pin=pattern_write_pins.get(_text(record["CP NO"]).casefold()),
         ),
         measurement=measurement,
+        pe_window=_compile_trim_pe_window(pe_action),
         dependencies=dependencies,
         adjust=adjust,
         dac_final_symbol=recipe_plan.dac_final_symbol,
@@ -671,7 +681,7 @@ def _compile_measurement(record: pd.Series, row_index: int) -> MeasurementPlan:
     # the compiled values and never re-derive it.
     search_low_limit = target - 2 * abs(target)
     search_high_limit = target + 5 * abs(target)
-    return MeasurementPlan(
+    measurement = MeasurementPlan(
         family=family,
         unit=unit,
         pin=_text(record["meas pin"]),
@@ -683,6 +693,19 @@ def _compile_measurement(record: pd.Series, row_index: int) -> MeasurementPlan:
         search_high_limit=search_high_limit,
         sample_timeout_value=50,
         sample_timeout_unit="mS" if family == "FREQUENCY" else "uS",
+    )
+    return replace(measurement, ppmu_settings=compile_trim_ppmu_force(measurement))
+
+
+def _compile_trim_pe_window(pe_action):
+    if pe_action is None:
+        return None
+    kind, name = pe_action
+    pattern = PatternResourceRef(name, f'pattern:{name}', ('START', 'pe_1', 'END'))
+    return JudgePeWindowPlan(
+        PeWindowKind(kind),
+        RunPatternPlan(pattern, PatternSpan.segment('START', 'pe_1'), 'TS_5MHZ'),
+        RunPatternPlan(pattern, PatternSpan.segment('pe_1', 'END'), 'TS_5MHZ'),
     )
 
 

@@ -19,6 +19,8 @@ def adapt_set_vposp(plan: SetVpospPlan) -> RecipeModuleEmission:
         grouped.setdefault(update.pump, []).append(update.label)
     lines = ["  SOCKET_INC(FRZ_OFF)", "  {"]
     for pump, labels in grouped.items():
+        if pump.initial_value is not None:
+            lines.append(f"    {pump.symbol}[SOCKET]={pump.initial_value};")
         labels_by_width = {}
         for label in labels:
             labels_by_width.setdefault(label.bit_width, []).append(label)

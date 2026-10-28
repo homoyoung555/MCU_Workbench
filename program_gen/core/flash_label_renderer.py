@@ -172,8 +172,10 @@ class _FlashLabelRenderer(FlashPageExecutionRenderer):
 
     def _read_groups(self, data):
         out = []
-        for group in _word_groups(self.page.words, self.plan.facts.read_bits):
-            out.extend((self._v("111") + "\n", self._v("1L1") + "\n"))
+        for index, group in enumerate(_word_groups(self.page.words, self.plan.facts.read_bits)):
+            # 与普通 Page Read 共用首组直读、后续组 111 + 1X1 的协议。
+            if index:
+                out.extend((self._v("111") + "\n", self._v("1X1") + "\n"))
             if self.plan.ecc_cycles:
                 out.append(self._v("1X1", f"RPT {self.plan.ecc_cycles};") + "// ECC read\n")
             out.append(self._emit_group(group, self.role))
@@ -230,7 +232,7 @@ class _FlashLabelRenderer(FlashPageExecutionRenderer):
                     value = f"{word.value:08X}"
                     line += (
                         f" // ADDR_MAP {self.page.name} Word[{word_index:02d}] = "
-                        f"32'h{value[:4]}_{value[4:]}"
+                        f"32'h{value[:4]}_{value[4:]}, RA=0x{self.page.ra:02X}, offset=0x{word_index * 4:04X}"
                     )
                 out.append(line + "\n")
         return "".join(out)

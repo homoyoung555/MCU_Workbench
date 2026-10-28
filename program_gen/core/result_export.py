@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 import re
+from program_gen.core.measurement_resource import MeasurementResource
 
 
 class ResultExportFormat(str, Enum):
@@ -21,6 +22,7 @@ class ResultExportModulePlan:
     source_pin: str
     format: ResultExportFormat
     c_type: str
+    resource: MeasurementResource = MeasurementResource.PPMU
 
     def __post_init__(self) -> None:
         if not str(self.semantic_identity).strip():

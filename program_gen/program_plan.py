@@ -437,6 +437,7 @@ class ProductCatalogs:
     system_read_facts: Mapping[str, object]
     result_bindings: object
     result_imports: object
+    system_read_patterns: tuple[object, ...] = ()
     scan_test_plans: Mapping[int, object] = field(
         default_factory=lambda: MappingProxyType({}),
         metadata={"canonical_omit_if_empty": True},
@@ -467,6 +468,10 @@ class ProductCatalogs:
         metadata={"canonical_omit_if_empty": True},
     )
     margin_plans: Mapping[int, object] = field(
+        default_factory=lambda: MappingProxyType({}),
+        metadata={"canonical_omit_if_empty": True},
+    )
+    measurement_target_plans: Mapping[str, object] = field(
         default_factory=lambda: MappingProxyType({}),
         metadata={"canonical_omit_if_empty": True},
     )

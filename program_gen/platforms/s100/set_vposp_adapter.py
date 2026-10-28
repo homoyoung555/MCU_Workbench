@@ -19,6 +19,14 @@ def adapt_set_vposp(plan: SetVpospPlan) -> RecipeModuleEmission:
         grouped.setdefault(update.pump, []).append(update.label)
     lines = []
     for pump, labels in grouped.items():
+        if pump.initial_value is not None:
+            lines.extend((
+                "\tfor(T_SOCKET=0;T_SOCKET<Sys_TEST_DIE;T_SOCKET++)",
+                "\t{",
+                "\t\tif(Sys_ActiveSite[T_SOCKET]==0)continue;",
+                f"\t\t{pump.symbol}[T_SOCKET]={pump.initial_value};",
+                "\t}",
+            ))
         lines.append(f"\tCALL_MACRO write_pat_temp_arry({pump.symbol});")
         for label in labels:
             lines.append(

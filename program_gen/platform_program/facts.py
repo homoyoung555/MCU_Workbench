@@ -72,6 +72,7 @@ class PlatformProgramFacts:
     vposp_target: str | None
     vnegp_target: str | None
     program_version_token: str
+    measurement_power_helpers: tuple = ()
 
 
 def compile_platform_program_facts(workbook, target) -> PlatformProgramFacts:

@@ -373,6 +373,8 @@ def _trim_spec(**updates) -> TrimSpec:
         "test_number": 50,
     }
     values.update(updates)
+    from program_gen.core.measurement_resource import compile_trim_ppmu_force
+    values["measurement"] = replace(values["measurement"],ppmu_settings=compile_trim_ppmu_force(values["measurement"]))
     return TrimSpec(**values)
 
 

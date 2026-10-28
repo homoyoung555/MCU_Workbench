@@ -7,6 +7,8 @@ from program_gen.core.verify_modules import (
 )
 from program_gen.recipe_module_registry import RecipeModuleEmission
 from program_gen.render_plan import ResourceRequirement
+from program_gen.core.measurement_resource import MeasurementResource
+from program_gen.platforms.chroma.measurement import mldps_force, mldps_judge
 
 
 def adapt_enter(plan: EnterPlan) -> RecipeModuleEmission:
@@ -51,16 +53,31 @@ def adapt_judge(plan: JudgePlan) -> RecipeModuleEmission:
             f"  JUDGE_FREQ({fact.pin}, , , ,{_num(fact.low_limit)}{fact.unit}, "
             f"{_num(fact.high_limit)}{fact.unit}, {fact.gate}, , {fact.settle}, );"
         )
+    elif fact.resource == MeasurementResource.MLDPS:
+        lines.append(mldps_force(fact.kind.value, fact.pin, fact.force,settings=fact.mldps_settings))
+        lines.append(f'  DATALOG_MSG="{fact.alias}";')
+        lines.append(mldps_judge(fact.kind.value, fact.pin,
+            fact.low_limit, fact.high_limit, fact.unit, fact.settle,
+            sample_count=fact.sample_count))
     else:
         operation = "V" if fact.kind is JudgeMeasurementKind.VOLTAGE else "I"
-        from program_gen.platforms.chroma.standard_trim_renderer import _ppmu_i_clamp, _parse_force_current
-        if fact.kind is JudgeMeasurementKind.VOLTAGE:
+        if fact.ppmu_settings is not None:
+            if fact.ppmu_settings.error:
+                raise ValueError(fact.ppmu_settings.error)
+            clamp = fact.ppmu_settings.final_current_range
+            if fact.kind is JudgeMeasurementKind.VOLTAGE:
+                lines.append(f"  FORCE_I_PPMU({fact.pin}, {fact.force}, {clamp}, ,6V, -2V ,3mS);")
+            else:
+                lines.append(f"  FORCE_V_PPMU({fact.pin}, {fact.force}, ,{clamp}, , 2mS);")
+        elif fact.kind is JudgeMeasurementKind.VOLTAGE:
+            from program_gen.platforms.chroma.standard_trim_renderer import _ppmu_i_clamp, _parse_force_current
             magnitude, unit = _parse_force_current(fact.force)
             clamp = _ppmu_i_clamp(magnitude, unit)
             lines.append(
                 f"  FORCE_I_PPMU({fact.pin}, {fact.force}, {clamp}, ,6V, -2V ,3mS);"
             )
         else:
+            from program_gen.platforms.chroma.standard_trim_renderer import _ppmu_i_clamp
             clamp = _ppmu_i_clamp(fact.low_limit, fact.unit, fact.high_limit)
             lines.append(
                 f"  FORCE_V_PPMU({fact.pin}, {fact.force}, ,{clamp}, , 2mS);"
@@ -68,7 +85,7 @@ def adapt_judge(plan: JudgePlan) -> RecipeModuleEmission:
         lines.append(f'  DATALOG_MSG="{fact.alias}";')
         lines.append(
             f"  JUDGE_{operation}_PPMU({fact.pin}, {_num(fact.low_limit)}{fact.unit}, "
-            f"{_num(fact.high_limit)}{fact.unit}, 2mS,16,AVE,{fact.settle},,);"
+            f"{_num(fact.high_limit)}{fact.unit}, 2mS,{fact.sample_count},AVE,{fact.settle},,);"
         )
     return RecipeModuleEmission(statements=tuple(lines))
 

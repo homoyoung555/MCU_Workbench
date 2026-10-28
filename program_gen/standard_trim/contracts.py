@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple
 
 from program_gen.core.encoding import calc_limit
+from program_gen.core.measurement_resource import MeasurementResource, MldpsForcePlan, PpmuForcePlan
 from program_gen.core.trim_spec import TrimOperation, TrimSpec
 
 
@@ -89,6 +90,9 @@ class MeasurementContract:
     freq_gate: str
     sample_timeout_value: int
     sample_timeout_unit: str
+    resource: MeasurementResource
+    mldps_settings: MldpsForcePlan | None
+    ppmu_settings: PpmuForcePlan | None
 
     @classmethod
     def compile(cls, spec: TrimSpec) -> "MeasurementContract":
@@ -147,6 +151,9 @@ class MeasurementContract:
             freq_gate=_freq_gate(target, unit) if family == "FREQUENCY" else "",
             sample_timeout_value=int(measurement.sample_timeout_value),
             sample_timeout_unit=str(measurement.sample_timeout_unit).strip(),
+            resource=measurement.resource,
+            mldps_settings=measurement.mldps_settings,
+            ppmu_settings=measurement.ppmu_settings,
         )
 
 

@@ -17,6 +17,7 @@ from types import MappingProxyType, SimpleNamespace
 from typing import Any, Mapping
 
 import pandas as pd
+from program_gen.core.measurement_resource import compile_measurement_targets
 
 from flow_recipe import (
     DacWritePlanSet,
@@ -145,6 +146,7 @@ from program_gen.core.result_binding import (
 from program_gen.core.result_use_def import ResultUseDefError, validate_export_use_def
 from program_gen.core.shmoo import ShmooPlan, ShmooRecipeError, compile_shmoo_plans
 from program_gen.core.system_read import (
+    compile_system_read_pattern_plans,
     SystemReadCompileError,
     bind_system_read_specs,
     compile_system_read_facts,
@@ -643,6 +645,10 @@ class ProductCompiler:
                 (pattern.pattern_name for pattern in fbist_pattern_plan.patterns),
             )
             flash_compare_compilation = compile_required_flash_compare_plans(workbook)
+            system_read_patterns = compile_system_read_pattern_plans(
+                flash_compare_compilation.facts,
+                next(iter(system_read_facts.values())).ra_addresses,
+            )
             flash_label_contract = compile_flash_label_contract(catalog)
             flash_label_plan = compile_flash_label_plan(
                 catalog, flash_compare_compilation.facts,
@@ -749,6 +755,9 @@ class ProductCompiler:
                 version_frame=workbook.dataframe("VERSION"),
                 commit_rows=commit_modules,
             )
+            measurement_target_plans = compile_measurement_targets(
+                workbook,trim_specs,standard_verify_plans,
+            )
             flash_windows = compile_flash_window_plans(
                 flow_operations,
                 recipe_rows,
@@ -764,6 +773,7 @@ class ProductCompiler:
             main_plans = compile_main_plans(
                 flow_operations, recipe_rows, flow, flash_compare_compilation.requests,
                 fbist_pattern_plan, flash_windows.vposp_snapshots,
+                addr_map=catalog,
             )
             vt_plans = compile_vt_plans(
                 flow_operations, recipe_rows, flow, workbook.dataframe("VERSION"),
@@ -908,6 +918,7 @@ class ProductCompiler:
             os_plans=os_plans,
             pdr_verify_plans=pdr_verify_plans,
             standard_verify_plans=standard_verify_plans,
+            measurement_target_plans=measurement_target_plans,
             adc_test_plans=adc_test_plans,
             firmware_test_plans=firmware_test_plans,
             pvd_test_plans=pvd_test_plans,
@@ -933,6 +944,7 @@ class ProductCompiler:
             shmoo_plans=MappingProxyType(dict(shmoo_plans)),
             commit_shmoo_plans=MappingProxyType(dict(commit_shmoo_plans)),
             system_read_facts=system_read_facts,
+            system_read_patterns=system_read_patterns,
             result_bindings=result_bindings,
             result_imports=result_imports,
             fbist_pattern_plan=fbist_pattern_plan,

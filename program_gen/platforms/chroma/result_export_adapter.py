@@ -3,11 +3,14 @@
 from program_gen.core.result_export import ResultExportFormat, ResultExportModulePlan
 from program_gen.recipe_module_registry import RecipeModuleEmission
 from program_gen.render_plan import RenderSymbolRef, SymbolProvision
+from program_gen.core.measurement_resource import MeasurementResource
+from program_gen.platforms.chroma.measurement import mldps_result
 
 
 def adapt_result_export(plan: ResultExportModulePlan) -> RecipeModuleEmission:
     symbol = plan.symbol
-    source = f"RESULT_PIN(SOCKET, {plan.source_pin})"
+    source = (mldps_result(plan.source_pin) if plan.resource == MeasurementResource.MLDPS
+        else f"RESULT_PIN(SOCKET, {plan.source_pin})")
     lines = ["  SOCKET_INC(FRZ_OFF)", "  {"]
     if plan.format is ResultExportFormat.RAW:
         lines.append(f"    {symbol}[SOCKET]={source};")

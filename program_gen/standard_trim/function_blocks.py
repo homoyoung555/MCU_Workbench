@@ -21,6 +21,7 @@ from typing import Tuple
 
 from program_gen.core.run_pattern import PatternResourceRef
 from program_gen.core.dac_adjust import DacAdjustCondition, DacAdjustModulePlan
+from program_gen.core.measurement_resource import MeasurementResource
 from program_gen.core.trim_spec import LinearRange, TrimOperation, TrimSpec
 from program_gen.core.verify_modules import (
     EnterPlan,
@@ -184,8 +185,8 @@ def _chroma_block(
             f"STANDARD_TRIM variant {variant!r} is not declared; "
             f"expected {declared!r}",
         )
-    syntax = ChromaSyntax()
     measurement = contracts.measurement
+    syntax = ChromaSyntax(resource=measurement.resource,mldps_settings=measurement.mldps_settings,ppmu_settings=measurement.ppmu_settings)
     relay = contracts.relay.relay
     helpers = contracts.helpers
     lines: list[str] = []
@@ -254,9 +255,12 @@ def _chroma_block(
     lines.append("")
     if relay is not None:
         lines.append(syntax.relay_on(relay))
-    lines.append(syntax.power_on(contracts.power.rail))
+    lines.append(syntax.power_on(
+        contracts.power.rail, measurement.family, measurement.pin
+    ))
     lines.append("")
-    if measurement.family != "FREQUENCY":
+    if (measurement.family != "FREQUENCY"
+            and measurement.resource == MeasurementResource.PPMU):
         lines.append(syntax.ppmu_relay_on(measurement.pin))
         lines.append("")
     lines.extend(syntax.pattern_run(contracts.fbist.enter_pattern))
@@ -331,13 +335,15 @@ def _chroma_trim(
     variant: str,
     lines: list[str],
 ) -> None:
-    syntax = ChromaSyntax()
     measurement = contracts.measurement
+    syntax = ChromaSyntax(resource=measurement.resource,mldps_settings=measurement.mldps_settings,ppmu_settings=measurement.ppmu_settings)
     helpers = contracts.helpers
     domain = _variant_domain(spec, variant)
     linear = isinstance(domain, LinearRange)
     lines.append(syntax.measurement_force(
-        measurement.family, measurement.pin, measurement.force
+        measurement.family, measurement.pin, measurement.force,
+        low=measurement.limit_low, high=measurement.limit_high,
+        unit=measurement.unit, search=True,
     ))
     lines.append("  do")
     lines.append("  {")
@@ -346,12 +352,14 @@ def _chroma_trim(
         lines.append("    cyc++;")
     lines.append(syntax.helper_call_loop(helpers.trim_data_helper))
     lines.append("")
+    _emit_pe_window(spec, "chroma", lines, before=True, indent="  ")
     lines.append(
         syntax.measure(
             measurement.family, measurement.pin, measurement.freq_gate,
             _settle_text(measurement)
         )
     )
+    _emit_pe_window(spec, "chroma", lines, before=False, indent="  ")
     lines.append("    TEST_NUM++;")
     lines.append(f'    TEST_NO(TEST_NUM);DATALOG_MSG="{spec.item.lower()}_trim";')
     lines.append(syntax.socket_inc_open())
@@ -447,9 +455,12 @@ def _chroma_judge(
     contracts: StandardTrimContracts,
     lines: list[str],
 ) -> None:
+    _emit_pe_window(spec, "chroma", lines, before=True)
     lines.extend(NATIVE_RECIPE_MODULE_REGISTRY.emit(
         "JUDGE", _shared_judge_plan(spec, contracts), "chroma"
     ).statements)
+
+    _emit_pe_window(spec, "chroma", lines, before=False)
 
 
 def _chroma_adjust(
@@ -461,8 +472,8 @@ def _chroma_adjust(
     adjustment = _dac_adjust_plan(spec)
     if adjustment is None:
         return
-    syntax = ChromaSyntax()
     measurement = contracts.measurement
+    syntax = ChromaSyntax(resource=measurement.resource,mldps_settings=measurement.mldps_settings,ppmu_settings=measurement.ppmu_settings)
     helpers = contracts.helpers
     high = (1 << spec.search.search_bits) - 1
     final = helpers.dac_final_symbol
@@ -472,16 +483,25 @@ def _chroma_adjust(
     lines.append(f'  TEST_NO(TEST_NUM); DATALOG_MSG="{spec.item.lower()}_trim";')
     lines.append("")
     lines.append(syntax.measurement_force(
-        measurement.family, measurement.pin, measurement.force
+        measurement.family, measurement.pin, measurement.force,
+        low=measurement.limit_low, high=measurement.limit_high,
+        unit=measurement.unit,
     ))
+    _emit_pe_window(spec, "chroma", lines, before=True)
     lines.append(syntax.measure(
         measurement.family, measurement.pin, measurement.freq_gate,
         _settle_text(measurement)
     ).replace("    ", "  ", 1))
     lines.append("")
+    _emit_pe_window(spec, "chroma", lines, before=False)
     lines.append("  SOCKET_INC(FRZ_OFF)")
     lines.append("  {")
-    lines.append(f"    tempValue[SOCKET] = RESULT_PIN(SOCKET, {measurement.pin});")
+    expression = (
+        f"RESULT_PIN(SOCKET, {measurement.pin})"
+        if measurement.family == "FREQUENCY"
+        else syntax.result_expression(measurement.pin)
+    )
+    lines.append(f"    tempValue[SOCKET] = {expression};")
     lines.append(
         f"    if(tempValue[SOCKET]{adjustment.condition.operator}{_num(adjustment.condition.threshold)})"
     )
@@ -678,9 +698,11 @@ def _s100_trim(
         lines.append("\t\tcyc++;")
     lines.append(syntax.helper_call_loop(helpers.trim_data_helper))
     lines.append("")
+    _emit_pe_window(spec, "s100", lines, before=True, indent="\t")
     lines.extend(syntax.measurement(
         measurement.family, measurement.pin, _settle_text(measurement), indent="\t\t"
     ))
+    _emit_pe_window(spec, "s100", lines, before=False, indent="\t")
     if measurement.family != "VOLTAGE":
         lines.append("")
     if variant == "FULL_SCAN":
@@ -765,9 +787,12 @@ def _s100_judge(
     contracts: StandardTrimContracts,
     lines: list[str],
 ) -> None:
+    _emit_pe_window(spec, "s100", lines, before=True)
     lines.extend(NATIVE_RECIPE_MODULE_REGISTRY.emit(
         "JUDGE", _shared_judge_plan(spec, contracts), "s100"
     ).statements)
+
+    _emit_pe_window(spec, "s100", lines, before=False)
 
 
 def _s100_adjust(
@@ -788,9 +813,11 @@ def _s100_adjust(
     lines.extend(syntax.measurement_force(
         measurement.family, measurement.pin, measurement.force
     ))
+    _emit_pe_window(spec, "s100", lines, before=True)
     lines.extend(syntax.measurement(
         measurement.family, measurement.pin, _settle_text(measurement), indent="\t"
     ))
+    _emit_pe_window(spec, "s100", lines, before=False)
     lines.append("\tfor(T_SOCKET=0;T_SOCKET<Sys_TEST_DIE;T_SOCKET++)")
     lines.append("\t{")
     lines.append("\t\tif(Sys_ActiveSite[T_SOCKET]==0)continue;")
@@ -875,6 +902,17 @@ def _validate_s100_recipe(spec: TrimSpec) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _emit_pe_window(spec, platform, lines, *, before, indent=""):
+    window = spec.pe_window
+    if window is None:
+        if any(action.kind in ("ERASE", "PROGRAM") for action in spec.search.per_point_actions):
+            raise StandardTrimSliceError("SC.PE.PLAN_MISSING", "Trim PE action lacks an upstream window plan")
+        return
+    run = window.before if before else window.after
+    emission = NATIVE_RECIPE_MODULE_REGISTRY.emit("RUN", run, platform)
+    lines.extend(indent + statement if statement else "" for statement in emission.statements)
+
+
 def _shared_enter_plan(pattern: str) -> EnterPlan:
     return EnterPlan(PatternResourceRef(
         pattern,
@@ -897,6 +935,9 @@ def _shared_judge_plan(
             low_limit=measurement.limit_low,
             high_limit=measurement.limit_high,
             unit=measurement.unit,
+            resource=measurement.resource,
+            mldps_settings=measurement.mldps_settings,
+            ppmu_settings=measurement.ppmu_settings,
             gate=measurement.freq_gate,
             settle=_settle_text(measurement),
             alias=f"{spec.item}_value_f",

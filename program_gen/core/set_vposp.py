@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from program_gen.core.fbist_pattern_plan import FbistFieldLabel
+from program_gen.core.logical_item import logical_item_key
 from program_gen.core.run_pattern import RunPatternPlan
 
 
@@ -16,7 +17,7 @@ class SetVpospCompileError(ValueError):
 
 
 def _key(value: object) -> str:
-    return str(value).strip().casefold()
+    return logical_item_key(str(value))
 
 
 class SetVpospPurpose(str, Enum):
@@ -28,6 +29,7 @@ class SetVpospPurpose(str, Enum):
 class PumpDacPlan:
     item: str
     symbol: str
+    initial_value: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,7 +80,12 @@ def compile_set_vposp_plan(
     run_pattern: RunPatternPlan,
     purpose: SetVpospPurpose = SetVpospPurpose.APPLY_FOR_TEST_CONDITION,
 ) -> SetVpospTransition:
-    pumps_by_item = {_key(pump.item): pump for pump in pumps}
+    # 默认码只在本 CP 首次准备时装入逐 Site 变量，后续 dirty 刷新保留运行时值。
+    pumps_by_item = {
+        _key(pump.item): replace(pump, initial_value=None)
+        if _key(pump.item) in snapshot.prepared_items else pump
+        for pump in pumps
+    }
     required = frozenset(pumps_by_item)
     dirty = (required - snapshot.prepared_items) | (snapshot.dirty_items & required)
     labeled = frozenset(

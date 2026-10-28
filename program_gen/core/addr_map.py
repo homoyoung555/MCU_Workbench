@@ -240,7 +240,13 @@ class AddrMapCatalog:
 
     @property
     def pages(self) -> tuple[str, ...]:
-        return tuple(dict.fromkeys(register.page for register in self.registers))
+        # Persistence includes fixed configuration pages as well as runtime REG
+        # pages. Entirely Reserved pages are not programming targets.
+        return tuple(dict.fromkeys((
+            *(register.page for register in self.registers),
+            *(page.name for page in self.storage_pages
+              if any(word.data_type.strip().casefold() == "fixed" for word in page.words)),
+        )))
 
     def resolve_page(self, name: str) -> AddrMapPageLayout:
         key = _text(name).casefold()
