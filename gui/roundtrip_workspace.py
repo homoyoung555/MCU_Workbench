@@ -100,6 +100,16 @@ class RoundtripWorkspace:
         if not all(role in self.uploads for role in ('baseline', 'edited')):
             raise ValueError('请先上传原始和调试后的程序')
         self.analysis = analyze_packages(self.uploads['baseline']['package'], self.uploads['edited']['package'], target)
+        try:
+            from program_gen.core.debug_incremental import compile_incremental
+            candidate=compile_incremental(self.analysis,'增量预览')
+            self.analysis['incrementalChanges']=[{k:(v[:12000]+'\n…（完整内容保存在Profile）' if isinstance(v,str) and len(v)>12000 else v)
+                                                 for k,v in c.items() if k in ('id','kind','name','mode','before','after','diff','parameterCandidates')}
+                                                for c in candidate['changes']]
+            self.analysis['incrementalError']=None
+        except ValueError as error:
+            self.analysis['incrementalChanges']=[]
+            self.analysis['incrementalError']=str(error)
         self.last_preview = None
         return self.state()
 
@@ -107,6 +117,8 @@ class RoundtripWorkspace:
         if not self.analysis or payload.get('analysisId') != self.analysis['id']:
             raise ValueError('对比结果已过期，请重新对比')
         self._current(self.analysis['targetId'])
+        if payload.get('scope')=='incremental' and payload.get('acknowledgeIncremental') is not True:
+            raise ValueError('请确认审核全部增量输入操作（含全局、流程、针卡及新增测试项）')
         profile = compile_profile(self.analysis, payload.get('selected'), payload.get('modes', {}),
                                   payload.get('name'), payload.get('acknowledgeOmitted') is True,
                                   scope=payload.get('scope', 'items'), acknowledge_project=payload.get('acknowledgeProject') is True)

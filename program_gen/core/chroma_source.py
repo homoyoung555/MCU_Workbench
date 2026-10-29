@@ -145,17 +145,20 @@ def parameter_changes(before, after):
                 counts[name] = counts.get(name, 0) + 1
                 cursor += 1
                 continue
-            if name != 'WAIT' or len(spans) != 1 or previous is None:
+            if name not in ('WAIT','FORCE_V_PPMU') or previous is None:
                 return []
-            value = after[slice(*spans[0])].strip()
-            start = mask.rfind('WAIT', 0, spans[0][0])
-            end = spans[0][1] + 1
+            args=[after[slice(*span)].strip() for span in spans]
+            if name=='WAIT' and (len(args)!=1 or not _LITERAL.fullmatch(args[0])):return []
+            if name=='FORCE_V_PPMU' and (len(args)!=6 or not re.fullmatch(r'[A-Za-z_]\w*',args[0]) or any(v and not _LITERAL.fullmatch(v) for v in args[1:])):return []
+            value = args[0] if name=='WAIT' else name+'('+','.join(args)+');'
+            start = mask.rfind(name, 0, spans[0][0])
+            end = spans[-1][1] + 1
             while end < len(mask) and mask[end].isspace():
                 end += 1
-            if not _LITERAL.fullmatch(value) or mask[end:end+1] != ';' or normalized(after[previous[2]:start]) != (';',):
+            if mask[end:end+1] != ';' or normalized(after[previous[2]:start]) != (';',):
                 return []
             inserts.append({'call': previous[0], 'index': previous[1], 'argument': None,
-                            'before': '', 'after': value, 'operation': 'wait-after'})
+                            'before': '', 'after': value, 'operation': 'wait-after' if name=='WAIT' else 'call-after'})
             removals.append((start, end + 1))
         if cursor != len(left):
             return []

@@ -655,6 +655,7 @@ def make_server(port=8765, session=None, *, empty=False, compiler_enabled=False)
                 length=int(self.headers.get('Content-Length','0'))
                 binary = self.path in ('/api/roundtrip/upload', '/api/load', '/api/scan/input', '/api/scan/config', '/api/swd/import', '/api/swd/material', '/api/compiler/file', '/api/hex/input')
                 maximum = (256 if self.path in ('/api/scan/input', '/api/compiler/file') else 32) * 1024**2 if binary else 4*1024**2
+                if self.path == '/api/roundtrip/upload': maximum=64*1024**2
                 minimum = 0 if self.path == '/api/compiler/file' else 1
                 if not minimum <= length <= maximum: return self.reply(413,{'error':'请求为空或超过当前大小限制'})
                 expected='application/octet-stream' if binary else 'application/json'

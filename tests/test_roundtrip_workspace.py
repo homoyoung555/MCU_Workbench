@@ -53,6 +53,20 @@ def test_project_snapshot_explicit_scope_export_restart_and_baseline_gate(worksp
     assert preview['conflicts'] and not preview['conflicts'][0]['resolvable']
 
 
+def test_incremental_workspace_requires_review_and_survives_restart(workspace):
+    ws,_=workspace
+    analysis=analyze(ws,BASE.replace('16,AVE','8,AVE'))
+    assert analysis['incrementalChanges'] and analysis['incrementalError'] is None
+    payload={'analysisId':analysis['id'],'name':'Formal input','scope':'incremental'}
+    with pytest.raises(ValueError,match='审核'):ws.save(payload)
+    state=ws.save({**payload,'acknowledgeIncremental':True})
+    identity=state['profiles'][-1]['id']
+    ws.activate({'profileId':identity})
+    restarted=RoundtripWorkspace(ws.session,ws.root)
+    assert restarted.active_profile()['scope']=='incremental'
+    assert restarted.preview({'targetId':TARGET.identity})['lastPreview']['applied']
+
+
 def analyze(workspace, edited):
     workspace.upload(zip_bytes(BASE), 'original.zip', 'baseline')
     workspace.upload(zip_bytes(edited), 'debug.zip', 'edited')

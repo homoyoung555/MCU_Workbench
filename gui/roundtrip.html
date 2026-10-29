@@ -20,7 +20,9 @@
     <p class="muted">仅有 PLN 时，缺失资源和无法映射的内容会列在分析结果中，需要明确确认遗漏。</p><div class="actions"><button id="analyze" class="primary">对比两个程序</button></div>
   </section>
   <section class="panel" id="analysis"><h2>2. 审核差异并选择保留方式</h2><p>逐项确认前后代码、依赖与影响范围。公共函数单独保留；参数能唯一对应时可确认保存为参数 JSON，无法唯一对应时保留代码。</p><div id="analysis-summary" class="muted">上传两个程序并对比后显示差异。</div><div id="warnings"></div><div id="changes"></div><h3>暂不支持 / 未纳入内容</h3><div id="unsupported" class="muted">尚未分析</div><div id="omitted-changes" class="muted"></div><label class="checkline" id="omitted-wrap" hidden><input id="ack-omitted" type="checkbox"> 我已审阅上列未选中项和暂不支持项，确认这些内容不会纳入本次 profile。</label>
-    <h3>保存配置</h3><div class="row"><label for="scope">回导范围</label><select id="scope"><option value="items">单项回导：选中的函数 / 参数 / PAT</option><option value="project">工程快照：全部 PLN / PAT / DEC</option></select></div>
+    <h3>保存配置</h3><div class="row"><label for="scope">回导范围</label><select id="scope"><option value="incremental">增量输入：参数 / 单项快照 / 流程 / 全局 / 资源</option><option value="items">旧版单项回导：选中的函数 / 参数 / PAT</option><option value="project">归档兼容：完整工程快照（非增量生成）</option></select></div>
+    <div id="incremental-summary" class="notice"></div><div id="incremental-changes"></div>
+    <label id="incremental-ack-wrap" class="checkline"><input id="ack-incremental" type="checkbox"> 我已审核下列全部增量输入；新增测试项和流程改动一并保存。代码快照只接管对应函数，相关硬件布局变化须重新审核。</label>
     <p id="project-explanation" class="notice" hidden>工程快照保存全部源程序（含全局变量、TEST_PRO、Bin、测试编号）、Pattern 和针卡定义。上方勾选只影响单项回导；本模式全部保留这些源文件。不会转换成 Excel，也不包含编译缓存、二进制与运行记录。原目标或母本生成源码变化时阻止生成，须重新对比。</p>
     <label id="project-ack-wrap" class="checkline" hidden><input id="ack-project" type="checkbox"> 我确认工程快照接管完整程序、流程和针卡，并锁定原目标与基线；不沿用母本后续的流程更新。</label>
     <div class="row"><label for="profile-name">Profile 名称</label><input id="profile-name" type="text" maxlength="120" placeholder="例如 CP1 调试确认版"></div><label class="checkline"><input id="ack-save" type="checkbox"> 我已审核所选范围的代码、参数、流程、针卡及依赖，确认保存。</label><button id="save" class="primary">保存 Profile（暂不启用）</button>

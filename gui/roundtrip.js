@@ -21,6 +21,7 @@
   }
   function targetId() { return $('target').value; }
   function projectMode() { return $('scope').value === 'project'; }
+  function incrementalMode() { return $('scope').value === 'incremental'; }
   function changes() { return state?.analysis?.changes || []; }
   function needsOmissionAck() { return !!state?.analysis && (selected.size < changes().length || (state.analysis.unsupported || []).length > 0); }
   function sameTarget() { return state?.analysis?.targetId === targetId(); }
@@ -29,8 +30,9 @@
     if (pending) return;
     $('target').disabled = !state?.loaded;
     $('analyze').disabled = !state?.loaded || !targetId() || !state?.uploads?.baseline || !state?.uploads?.edited;
-    $('save').disabled = !state?.analysis || !sameTarget() || !$('profile-name').value.trim() || !$('ack-save').checked || (projectMode() ? !$('ack-project').checked : (!selected.size || (needsOmissionAck() && !$('ack-omitted').checked)));
+    $('save').disabled = !state?.analysis || !sameTarget() || !$('profile-name').value.trim() || !$('ack-save').checked || (incrementalMode() ? (!$('ack-incremental').checked || !!state.analysis.incrementalError) : projectMode() ? !$('ack-project').checked : (!selected.size || (needsOmissionAck() && !$('ack-omitted').checked)));
     $('project-explanation').hidden = !projectMode(); $('project-ack-wrap').hidden = !projectMode();
+    $('incremental-summary').hidden = !incrementalMode(); $('incremental-changes').hidden = !incrementalMode(); $('incremental-ack-wrap').hidden = !incrementalMode();
     $('preview-button').disabled = !state?.loaded || !targetId();
     $('deactivate').disabled = !state?.activeProfileId;
     ['baseline', 'edited'].forEach(role => { $('upload-' + role).disabled = !$(role + '-file').files.length; });
@@ -77,6 +79,10 @@
   function renderOmitted() {
     const host = $('omitted-changes');
     host.replaceChildren();
+    if (incrementalMode()) {
+      host.append(node('p','增量模式保存下方全部输入操作；上方旧版单项勾选和“不支持项”不决定本模式范围。'));
+      $('omitted-wrap').hidden = true;return;
+    }
     if (projectMode()) {
       host.append(node('p', '工程快照将保留完整 PLN/PAT/DEC；上列“暂不支持”针对单项回导。其他工程资源若有修改，将阻止快照保存。'));
       $('omitted-wrap').hidden = true;
@@ -101,6 +107,7 @@
       selected.clear(); modes.clear();
       $('ack-save').checked = false; $('ack-omitted').checked = false;
       $('ack-project').checked = false;
+      $('ack-incremental').checked = false;
     }
     $('analysis-summary').textContent = analysis ? `分析目标：${analysis.targetId}；${changes().length} 项差异；已选择 ${selected.size} 项。` : '上传两个程序并对比后显示差异。';
     list($('warnings'), analysis?.warnings || [], '');
@@ -133,6 +140,9 @@
       modeLabel.append(select); const modeWrap = node('div'); modeWrap.append(modeLabel); card.append(modeWrap);
       if (!change.canParameter) card.append(node('p', '此项不能唯一映射为参数 JSON，将保留代码 / 完整内容。', 'muted'));
       const detail = node('details'); detail.append(node('summary', '查看前后差异、参数映射与依赖'));
+      detail.addEventListener('toggle', () => {
+      if (!detail.open || detail.dataset.loaded) return;
+      detail.dataset.loaded = 'true';
       const comparison = node('div', undefined, 'grid'); comparison.append(code('原始内容', change.before), code('调试内容', change.after));
       detail.append(comparison, code('差异 Diff', change.diff));
       if ((change.parameterCandidates || []).length) {
@@ -142,10 +152,19 @@
       const deps = node('div'); list(deps, change.dependencies || [], '未报告依赖；请结合代码审核。'); detail.append(deps);
       detail.append(node('h3', '受影响测试项'));
       const affected = node('div'); list(affected, change.affectedItems || [], '未报告受影响项。'); detail.append(affected);
+      });
       card.append(detail); $('changes').append(card);
     });
     list($('unsupported'), (analysis?.unsupported || []).map(item => item.name + '：' + item.reason), analysis ? '未报告暂不支持项。' : '尚未分析');
     renderOmitted();
+    $('incremental-summary').textContent = analysis?.incrementalError || `增量输入 ${(analysis?.incrementalChanges || []).length} 项：参数/等待按位置合并，复杂函数单项接管，流程和全局分别保存。不直接回写Excel。`;
+    $('incremental-changes').replaceChildren();
+    (analysis?.incrementalChanges || []).forEach(c => {
+      const d=node('details');d.append(node('summary',`${c.kind} · ${c.name} · ${c.mode}`));
+      d.append(code('前后差异（长资源为摘要）',c.diff));
+      if ((c.parameterCandidates || []).length) d.append(code('参数及步骤操作',JSON.stringify(c.parameterCandidates,null,2)));
+      $('incremental-changes').append(d);
+    });
   }
   function button(text, handler) { const el = node('button', text); el.addEventListener('click', handler); return el; }
   function renderProfiles() {
@@ -154,7 +173,7 @@
     state.profiles.forEach(profile => {
       const item = node('article', undefined, 'item');
       item.append(node('strong', profile.name), node('span', profile.enabled ? '已启用' : '未启用', 'badge'), node('p', `目标：${profile.targetId} · ${profile.changeCount} 项改动`));
-      item.append(node('p', profile.scope === 'project' ? '工程快照：完整 PLN/PAT/DEC；流程与针卡由快照接管，基线变化必须重新对比。' : `单项回导：未纳入 ${(profile.omitted || []).length} 项修改、${(profile.unsupported || []).length} 类不支持内容。`, 'notice'));
+      item.append(node('p', profile.scope === 'incremental' ? '增量输入：参数/等待、单项代码、流程、全局与资源；母本无关更新继续生效。' : profile.scope === 'project' ? '归档兼容：完整工程快照，非增量生成。' : `单项回导：未纳入 ${(profile.omitted || []).length} 项修改、${(profile.unsupported || []).length} 类不支持内容。`, 'notice'));
       const validation = profile.validation || {};
       item.append(node('p', `导入：${validation.imported ? '已完成' : '未完成'}　编译：${validation.compiled ? '已有通过记录' : '未验证'}　上机：${validation.hardware ? '已有通过记录' : '未验证'}`, 'muted'));
       const actions = node('div', undefined, 'actions');
@@ -220,12 +239,12 @@
   $('upload-edited').addEventListener('click', () => upload('edited', 'edited-file'));
   $('import-profile').addEventListener('click', () => upload('profile', 'profile-file'));
   $('analyze').addEventListener('click', () => action(() => update('analyze', { targetId: targetId() }), '差异分析完成，请逐项审核。'));
-  $('save').addEventListener('click', () => action(() => update('save', { analysisId: state.analysis.id, name: $('profile-name').value.trim(), selected: [...selected], modes: Object.fromEntries([...selected].map(id => [id, modes.get(id) || 'custom'])), acknowledgeOmitted: $('ack-omitted').checked, scope: $('scope').value, acknowledgeProject: $('ack-project').checked }), 'Profile 已保存，尚未启用。请在第 3 步审核并启用。'));
-  $('scope').addEventListener('change', () => { $('ack-save').checked = false; $('ack-project').checked = false; renderOmitted(); controls(); });
+  $('save').addEventListener('click', () => action(() => update('save', { analysisId: state.analysis.id, name: $('profile-name').value.trim(), selected: [...selected], modes: Object.fromEntries([...selected].map(id => [id, modes.get(id) || 'custom'])), acknowledgeOmitted: $('ack-omitted').checked, scope: $('scope').value, acknowledgeProject: $('ack-project').checked, acknowledgeIncremental: $('ack-incremental').checked }), 'Profile 已保存，尚未启用。请在第 3 步审核并启用。'));
+  $('scope').addEventListener('change', () => { $('ack-save').checked = false; $('ack-project').checked = false; $('ack-incremental').checked=false; renderOmitted(); controls(); });
   $('deactivate').addEventListener('click', () => action(() => update('activate', { profileId: null }), '已停用当前 Profile。'));
   $('preview-button').addEventListener('click', () => action(() => update('preview', { targetId: targetId() }), '三方预览完成，请审核结果。'));
   $('target').addEventListener('change', () => { $('ack-save').checked = false; renderProfiles(); controls(); });
-  ['baseline-file', 'edited-file', 'profile-file', 'ack-save', 'ack-omitted', 'ack-project'].forEach(id => $(id).addEventListener('change', controls));
+  ['baseline-file', 'edited-file', 'profile-file', 'ack-save', 'ack-omitted', 'ack-project','ack-incremental'].forEach(id => $(id).addEventListener('change', controls));
   $('profile-name').addEventListener('input', controls);
   action(async () => { state = await (await request('state')).json(); render(); }, '已连接。请按步骤确认目标并上传程序。');
 })();

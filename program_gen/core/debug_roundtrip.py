@@ -199,6 +199,22 @@ def analyze_packages(base, edited, target):
         previous = profile_from_json(inherited)
         if previous['target'] != asdict(target):
             raise ValueError('程序包携带的回导来源目标不匹配')
+        if previous.get('scope') == 'incremental':
+            from program_gen.core.debug_incremental import replay
+            canonical = _package({n: base64.b64decode(b) for n,b in previous['baseFiles'].items()})
+            expected_output = _package(replay(canonical,previous['changes']))
+            from program_gen.core.debug_incremental import flow_rows
+            if (normalized(outside_functions(expected_output.text))!=normalized(outside_functions(base.text))
+                    or flow_rows(expected_output.text)[0]!=flow_rows(base.text)[0]
+                    or {n:v for n,v in expected_output.files.items() if n.endswith(('.pat','.dec'))}!={n:v for n,v in base.files.items() if n.endswith(('.pat','.dec'))}):
+                raise ValueError('原始包的全局/流程/资源与增量来源不一致')
+            if normalized(flow_owned_body(expected_output.text)) != normalized(flow_owned_body(base.text)):
+                # Initial numbers may be regenerated; compare each body instead.
+                actual_functions=functions(base.text);expected_functions=functions(expected_output.text)
+                if set(actual_functions)!=set(expected_functions) or any(normalized(flow_owned_body(v.source))!=normalized(flow_owned_body(actual_functions[n].source)) for n,v in expected_functions.items()):
+                    raise ValueError('原始包与增量来源不一致')
+            base=canonical
+            inherited=None
         if previous.get('scope') == 'project':
             from program_gen.core.debug_project import verify_output
             verify_output(base, previous)
@@ -282,6 +298,9 @@ def analyze_packages(base, edited, target):
 def compile_profile(analysis, selected, modes, name, acknowledge_omitted=False, *, scope='items', acknowledge_project=False):
     if not isinstance(name, str) or not name.strip() or len(name) > 120:
         raise ValueError('请填写不超过120字的回导名称')
+    if scope == 'incremental':
+        from program_gen.core.debug_incremental import compile_incremental
+        return compile_incremental(analysis,name)
     if scope == 'project':
         from program_gen.core.debug_project import compile_project
         if not acknowledge_project:
@@ -313,6 +332,9 @@ def profile_from_json(raw):
         raise ValueError('回导 JSON 过大')
     try:
         data = json.loads(raw)
+        if data.get('schema') == 'mcu.debug-incremental/1':
+            from program_gen.core.debug_incremental import from_data
+            return from_data(data)
         if data.get('schema') == 'mcu.debug-project/1':
             from program_gen.core.debug_project import project_from_data
             return project_from_data(data)
@@ -424,7 +446,7 @@ def _parameters(change, current, profile, conflicts):
             return current
     for ordinal, parameter in enumerate(change['parameterCandidates']):
         candidates = [(n, spans) for n, spans in calls(text) if n == parameter['call']]
-        if parameter.get('operation') == 'wait-after':
+        if parameter.get('operation') in ('wait-after','call-after'):
             spans = candidates[parameter['index']][1]
             end = spans[-1][1] + 1
             mask = structural_mask(text)
@@ -434,6 +456,15 @@ def _parameters(change, current, profile, conflicts):
                 conflicts.append(_conflict(change['id'], change['name'], '等待插入锚点已改变，请重新对比', '', '', current, resolvable=False))
                 continue
             tail = mask[end+1:]
+            if parameter.get('operation')=='call-after':
+                desired=parameter['after'];instruction=desired.split('(',1)[0]
+                following=re.match(r'\s*'+re.escape(instruction)+r'\s*\([^;]*\)\s*;',tail)
+                if following:
+                    if normalized(following[0])!=normalized(desired):
+                        conflicts.append(_conflict(change['id']+':call:'+str(ordinal),change['name'],'同一位置新增不同仪器设置，请重新对比','',desired,following[0],resolvable=False))
+                    continue
+                text=text[:end+1]+'\n  '+desired+text[end+1:]
+                continue
             following = re.match(r'\s*WAIT\s*\(\s*([^)]*)\)\s*;', tail)
             if following:
                 if following[1].strip() != parameter['after']:
@@ -460,6 +491,9 @@ def _parameters(change, current, profile, conflicts):
 
 def apply_profile(plan, profile):
     """Reconcile a compiled customization with one newly rendered target plan."""
+    if profile.get('scope') == 'incremental':
+        from program_gen.core.debug_incremental import apply_incremental
+        return apply_incremental(plan,profile)
     if profile.get('scope') == 'project':
         from program_gen.core.debug_project import apply_project
         return apply_project(plan, profile)
