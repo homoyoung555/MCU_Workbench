@@ -159,7 +159,7 @@
     });
     list($('unsupported'), (analysis?.unsupported || []).map(item => item.name + '：' + item.reason), analysis ? '未报告暂不支持项。' : '尚未分析');
     renderOmitted();
-    $('incremental-summary').textContent = analysis?.incrementalError || `增量输入 ${(analysis?.incrementalChanges || []).length} 项：参数/等待按位置合并，复杂函数单项接管，流程和全局分别保存。不直接回写Excel。`;
+    $('incremental-summary').textContent = analysis?.incrementalError || `增量输入 ${(analysis?.incrementalChanges || []).length} 项：参数/等待按位置合并，复杂函数单项接管，流程和全局分别保存。可在第5步将明确字段回写Excel/Recipe。`;
     $('incremental-changes').replaceChildren();
     (analysis?.incrementalChanges || []).forEach(c => {
       const d=node('details');d.append(node('summary',`${c.kind} · ${c.name} · ${c.mode}`));

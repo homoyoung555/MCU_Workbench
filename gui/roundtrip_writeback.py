@@ -31,7 +31,7 @@ def _recipe(text,settings,item,kind,mode):
     value='\n'.join(result);parse_recipe(value);return value
 
 
-def prepare_writeback(editor,profile):
+def _vrefbuf_writeback(editor,profile):
     if profile.get('scope')!='incremental':raise ValueError('只支持正式增量输入的回写')
     info=editor.by_name['FLOW'];columns={c['label']:i for i,c in enumerate(info['columns'])}
     for required in ('CP NO','item','type','Recipe','meas pin','UNIT','low_range(%)','high_range(%)'):
@@ -103,6 +103,101 @@ def prepare_writeback(editor,profile):
             'note':'仅回写明确的Vrefbuf配置/Recipe；其他增量操作保留为剩余配置'}
 
 
+def _arguments(source, name):
+    return [[(source[slice(*span)].strip(),span) for span in spans]
+            for call,spans in calls(source) if call==name]
+
+
+def _same_source(left,right):
+    """Treat compiler number formatting (3V / 3.0V) as equal, never strings."""
+    from decimal import Decimal
+    from program_gen.core.chroma_source import normalized,flow_owned_body
+    def tokens(source):
+        return tuple(Decimal(t) if re.fullmatch(r'\d+(?:\.\d+)?',t) else t
+                     for t in normalized(flow_owned_body(source)))
+    return tokens(left)==tokens(right)
+
+
+def prepare_writeback(editor,profile):
+    """Project uniquely owned cells; retain nonrepresentable parts of a function.
+
+    Every projection carries its expected native source. The writer must prove
+    that source before rebasing any residual snapshot to the new workbook.
+    """
+    from program_gen.core.chroma_source import normalized,flow_owned_body
+    result=_vrefbuf_writeback(editor,profile)
+    projections=[]
+    for change in profile['changes']:
+        if change['id'] in result['consumed']:
+            projections.append({'id':change['id'],'kind':change['kind'],'name':change['name'],'expected':change['after']})
+    def put(sheet,row,label,value):
+        info=editor.by_name[sheet];col=next(i for i,c in enumerate(info['columns']) if c['label']==label)
+        entry={'sheet':sheet,'cell':info['columns'][col].get('letter',get_column_letter(col+1))+str(row),
+               'old':info['rows'][row-1][col]['value'],'value':value}
+        if any(c['sheet']==sheet and c['cell']==entry['cell'] and c!=entry for c in result['changes']):raise ValueError('回写单元格冲突')
+        if entry not in result['changes']:result['changes'].append(entry)
+    for c in profile['changes']:
+        if c['id'] in result['consumed']:continue
+        try:
+            if c['kind']=='global' and c['name']=='VCC_MAX':
+                label='vcc max'
+                info=editor.by_name['VERSION'];cols={v['label']:i for i,v in enumerate(info['columns'])}
+                rows=[i+1 for i,row in enumerate(info['rows'][1:],1) if str(row[cols['CP num']]['value']).casefold()==profile['target']['cp'].casefold()]
+                if len(rows)!=1:raise ValueError('VERSION目标CP不唯一')
+                old=re.fullmatch(r'\s*(?:VOLTAGE|double)\s+'+c['name']+r'\s*=\s*([\d.]+)(V?)\s*;\s*',c['before'] or '')
+                new=re.fullmatch(r'\s*(?:VOLTAGE|double)\s+'+c['name']+r'\s*=\s*([\d.]+)(V?)\s*;\s*',c['after'] or '')
+                if not old or not new or old[2]!=new[2]:raise ValueError('全局值不是直接数值')
+                if float(info['rows'][rows[0]-1][cols[label]]['value'])!=float(old[1]):raise ValueError('VERSION旧值已改变')
+                put('VERSION',rows[0],label,new[1])
+                result['consumed'].append(c['id']);projections.append({'id':c['id'],'kind':'global','name':c['name'],'expected':c['after']})
+            elif c['kind']=='function' and c['name'].endswith('_Verify') and not c['name'].lower().startswith('vrefbuf'):
+                info=editor.by_name['FLOW'];cols={v['label']:i for i,v in enumerate(info['columns'])}
+                item=c['name'][:-7]
+                rows=[i+1 for i,row in enumerate(info['rows'][1:],1)
+                      if str(row[cols['CP NO']]['value']).casefold()==profile['target']['cp'].casefold()
+                      and str(row[cols['item']]['value']).casefold()==item.casefold()
+                      and str(row[cols['type']]['value']).casefold()=='verify']
+                if len(rows)!=1:raise ValueError('该函数不能唯一映射普通Verify行')
+                row=rows[0];record=info['rows'][row-1]
+                def value(label):return record[cols[label]]['value']
+                before=c['before'] or '';after=c['after'] or '';edits=[];pending=[]
+                a,b=_arguments(before,'JUDGE_V_PPMU'),_arguments(after,'JUDGE_V_PPMU')
+                if len(a)==len(b)==1 and len(a[0])==len(b[0]) and a[0][0][0]==b[0][0][0]==str(value('meas pin')) and str(value('UNIT')).upper()=='V':
+                    for arg,label in ((1,'low_range(%)'),(2,'high_range(%)')):
+                        old,span=a[0][arg];new,_=b[0][arg]
+                        if old==new:continue
+                        if not all(re.fullmatch(r'[+-]?[\d.]+V',v) for v in (old,new)) or '%' in str(value(label)) or abs(float(value(label))-float(old[:-1]))>1e-9:raise ValueError('限值无法直接回写或母本旧值已变化')
+                        edits.append((span,new));pending.append((label,new[:-1]))
+                a,b=_arguments(before,'POWER_ON'),_arguments(after,'POWER_ON')
+                if len(a)==len(b)==1 and len(a[0])==len(b[0])==1 and a[0][0][0]!=b[0][0][0]:
+                    old,span=a[0][0];new,_=b[0][0]
+                    if old not in ('VCC_MIN','VCC_TYP','VCC_MAX') or new not in ('VCC_MIN','VCC_TYP','VCC_MAX') or str(value('Vcc'))!=old:raise ValueError('供电配置不能唯一回写')
+                    edits.append((span,new));pending.append(('Vcc',new))
+                if not edits:raise ValueError('该测试项没有可直接回写的限值或供电修改')
+                expected=before
+                for (start,end),new in sorted(edits,reverse=True):expected=expected[:start]+new+expected[end:]
+                for label,new in pending:put('FLOW',row,label,new)
+                projections.append({'id':c['id'],'kind':'function','name':c['name'],'expected':expected})
+                if normalized(flow_owned_body(expected))==normalized(flow_owned_body(after)):result['consumed'].append(c['id'])
+            elif c['kind']=='global' and c['name']=='VPOSP_TAR':
+                raise ValueError('VERSION.vposp同时控制Verify默认限值；仅改声明不能回写此单元格，保留全局差异以免改变Verify')
+            else:continue
+        except (ValueError,KeyError,IndexError,TypeError) as error:
+            result['unresolved'].append({'item':c['name'],'reason':str(error)})
+    projected={p['id'] for p in projections};result['projections']=projections
+    # Every remaining operation is visible, including shared helpers/resources.
+    known={u['item'] for u in result['unresolved']}
+    for c in profile['changes']:
+        if c['id'] not in result['consumed'] and c['name'] not in known:
+            reason=('已回写可配置字段，专用继电器/逻辑继续保留为单项快照' if c['id'] in projected else
+                    {'function':'复杂逻辑或共享函数，保留独立代码差异','global':'无对应母本字段，保留全局符号差异',
+                     'flow-row':'启用/停用或新增调度，保留FLOW条目差异','flow-order':'保留明确的FLOW顺序差异',
+                     'resource':'保留独立PAT/DEC资源差异'}[c['kind']])
+            result['unresolved'].append({'item':c['name'],'reason':reason})
+    result['note']='可配置字段回写母本；其余按单项代码、共享依赖、流程和资源分别保留，不接管完整PLN'
+    return result
+
+
 def build_writeback(editor,profile,proposal,destination):
     """Write a proposed COPY in memory, compile once, prove consumed differences.
 
@@ -113,24 +208,31 @@ def build_writeback(editor,profile,proposal,destination):
     from program_gen.workbook import WorkbookReader
     from program_gen.compiler import ProductCompiler
     from gui.generation import preview_plan
-    from program_gen.core.chroma_source import functions,normalized,flow_owned_body
+    from program_gen.core.chroma_source import functions,normalized,flow_owned_body,declaration_ranges
     from program_gen.core.debug_roundtrip import profile_from_json
     if proposal['baseSha256']!=editor.sha256:raise ValueError('回写计划的母本已变化')
-    if not proposal['changes'] or not proposal['consumed']:raise ValueError('没有可回写的明确操作')
+    if not proposal['changes']:raise ValueError('没有可回写的明确操作')
     raw=editor.apply(editor.sha256,proposal['changes'])
     workbook=WorkbookReader(byte_loader=lambda _:raw).read(destination)
     compilation=ProductCompiler().compile(workbook);compilation.require_success()
     normal=preview_plan(workbook,compilation,profile['targetId'])
     text=next(a.content for a in normal.artifacts if a.relative_path.endswith('.pln')).decode('gb18030').replace('\r','')
     parsed=functions(text);consumed=set(proposal['consumed']);checked=[]
+    projected={p['id']:p for p in proposal.get('projections',[])}
+    globals_=declaration_ranges(text)
     for change in profile['changes']:
-        if change['id'] not in consumed:continue
-        name=change['name']
-        if name not in parsed or normalized(flow_owned_body(parsed[name].source))!=normalized(flow_owned_body(change['after'])):
+        if change['id'] not in consumed and change['id'] not in projected:continue
+        name=change['name'];expected=projected.get(change['id'],{}).get('expected',change['after'])
+        actual=parsed[name].source if change['kind']=='function' and name in parsed else globals_.get(name,(0,0,''))[2]
+        if not _same_source(actual,expected):
             raise ValueError('回写后仅靠母本未能还原该测试项，未保存：'+name)
         checked.append(name)
     residual=deepcopy(profile);residual['changes']=[c for c in residual['changes'] if c['id'] not in consumed]
-    residual['writebackGuards']=[{'sheet':c['sheet'],'cell':c['cell'],'value':c['value']} for c in proposal['changes']]
+    for change in residual['changes']:
+        if change['id'] in projected:change['before']=parsed[change['name']].source
+    guards={(g['sheet'],g['cell']):g for g in profile.get('writebackGuards',[])}
+    guards.update({(c['sheet'],c['cell']):{'sheet':c['sheet'],'cell':c['cell'],'value':c['value']} for c in proposal['changes']})
+    residual['writebackGuards']=list(guards.values())
     if residual['changes']:
         result=preview_plan(workbook,compilation,profile['targetId'],roundtrip_profile=residual)
         effective=profile_from_json(result.artifact('roundtrip-profile.json').content)

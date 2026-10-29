@@ -29,7 +29,7 @@
   </section>
   <section class="panel" id="profiles"><h2>3. 管理与启用 Profile</h2><p class="muted">保存后需单独启用。启用前确认所属目标与针卡，启用只改变后续生成配置；编译与上机需另行验证。</p><div id="profile-list"></div><div class="actions"><button id="deactivate">停用当前 Profile</button></div><div class="file" style="margin-top:14px"><label for="profile-file"><strong>导入 Profile JSON</strong></label><input id="profile-file" type="file" accept=".json,application/json"><button id="import-profile">上传并导入 JSON</button></div></section>
   <section class="panel" id="preview"><h2>4. 预览三方合并与冲突</h2><p>对比原始基线、自定义内容与当前母本新生成内容。冲突需逐条选择保留自定义或当前生成内容，再重新预览确认。</p><button id="preview-button" class="primary">预览当前目标的三方合并</button><div id="preview-result" class="muted">尚未预览。预览结果不代表编译或上机通过。</div></section>
-  <section class="panel"><h2>5. 回写 Excel / Recipe 副本</h2><p>第一轮支持可明确定位的Vrefbuf限值、预处理和等待。先预览准确单元格，再确认另存；原母本不覆盖。已回写内容从剩余增量配置中移除，其他代码快照和资源继续保留。</p><button id="writeback-prepare">预览回写单元格</button><div id="writeback-result"></div><label class="checkline"><input id="ack-writeback" type="checkbox"> 我已审核原值、新值及未回写项，确认另存母本副本和剩余配置。</label><button id="writeback-apply" class="primary">另存回写副本</button></section>
+  <section class="panel"><h2>5. 回写 Excel / Recipe 副本</h2><p>支持明确的电压Verify限值/供电、VERSION电压配置以及Vrefbuf预处理和等待；复杂单项中的可配置部分也可单独回写。先预览准确单元格，再确认另存；原母本不覆盖。已回写内容从剩余增量配置中移除，其他代码快照和资源继续保留。</p><button id="writeback-prepare">预览回写单元格</button><div id="writeback-result"></div><label class="checkline"><input id="ack-writeback" type="checkbox"> 我已审核原值、新值及未回写项，确认另存母本副本和剩余配置。</label><button id="writeback-apply" class="primary">另存回写副本</button></section>
 </main>
 <script src="/roundtrip.js" defer></script>
 </body>
