@@ -424,6 +424,23 @@ def _parameters(change, current, profile, conflicts):
             return current
     for ordinal, parameter in enumerate(change['parameterCandidates']):
         candidates = [(n, spans) for n, spans in calls(text) if n == parameter['call']]
+        if parameter.get('operation') == 'wait-after':
+            spans = candidates[parameter['index']][1]
+            end = spans[-1][1] + 1
+            mask = structural_mask(text)
+            while end < len(mask) and mask[end].isspace():
+                end += 1
+            if mask[end:end+1] != ';':
+                conflicts.append(_conflict(change['id'], change['name'], '等待插入锚点已改变，请重新对比', '', '', current, resolvable=False))
+                continue
+            tail = mask[end+1:]
+            following = re.match(r'\s*WAIT\s*\(\s*([^)]*)\)\s*;', tail)
+            if following:
+                if following[1].strip() != parameter['after']:
+                    conflicts.append(_conflict(change['id'] + ':wait:' + str(ordinal), change['name'], '同一位置新增了不同等待，请重新对比', '', parameter['after'], following[1], resolvable=False))
+                continue
+            text = text[:end+1] + '\n  WAIT(' + parameter['after'] + ');' + text[end+1:]
+            continue
         try:
             start, end = candidates[parameter['index']][1][parameter['argument']]
         except IndexError:

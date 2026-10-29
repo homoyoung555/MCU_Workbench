@@ -134,6 +134,38 @@ _LITERAL = re.compile(r'@?[+-]?(?:0[xX][0-9a-fA-F]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[e
 
 
 def parameter_changes(before, after):
+    """Extract numeric edits and unambiguous WAIT additions after existing calls."""
+    left, right = list(calls(before)), list(calls(after))
+    if len(right) > len(left):
+        cursor, counts, previous, inserts, removals = 0, {}, None, [], []
+        mask = structural_mask(after)
+        for name, spans in right:
+            if cursor < len(left) and name == left[cursor][0]:
+                previous = (name, counts.get(name, 0), spans[-1][1] + 1)
+                counts[name] = counts.get(name, 0) + 1
+                cursor += 1
+                continue
+            if name != 'WAIT' or len(spans) != 1 or previous is None:
+                return []
+            value = after[slice(*spans[0])].strip()
+            start = mask.rfind('WAIT', 0, spans[0][0])
+            end = spans[0][1] + 1
+            while end < len(mask) and mask[end].isspace():
+                end += 1
+            if not _LITERAL.fullmatch(value) or mask[end:end+1] != ';' or normalized(after[previous[2]:start]) != (';',):
+                return []
+            inserts.append({'call': previous[0], 'index': previous[1], 'argument': None,
+                            'before': '', 'after': value, 'operation': 'wait-after'})
+            removals.append((start, end + 1))
+        if cursor != len(left):
+            return []
+        stripped = after
+        for start, end in reversed(removals):
+            stripped = stripped[:start] + stripped[end:]
+        numeric = parameter_changes(before, stripped)
+        if not numeric and normalized(before) != normalized(stripped):
+            return []
+        return numeric + inserts
     left, right = list(calls(before)), list(calls(after))
     if len(left) != len(right):
         return []

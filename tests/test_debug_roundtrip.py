@@ -55,6 +55,24 @@ def source(result):
     return result.artifact('V_TEST_CP1.pln').content.decode('gbk').replace('\r', '')
 
 
+def test_parameter_wait_insert_preserves_unrelated_new_generation_and_conflicts():
+    edited = BASE.replace('POWER_ON(3.3V);', 'POWER_ON(3.3V); WAIT(30mS);').replace('0.9V', '0.85V')
+    stored = profile_from_json(json.dumps(profile(edited, mode='parameter')).encode())
+    fresh = BASE.replace('16,AVE', '8,AVE').replace('WAIT(1mS)', 'WAIT(7mS)')
+    result = source(apply_profile(plan(fresh), stored))
+    assert 'WAIT(30mS)' in result and '0.85V' in result and '8,AVE' in result and 'WAIT(7mS)' in result
+    with pytest.raises(RoundtripConflict):
+        apply_profile(plan(BASE.replace('POWER_ON(3.3V);', 'POWER_ON(3.3V); WAIT(40mS);')), stored)
+
+
+def test_wait_extractor_rejects_non_wait_logic_and_ambiguous_anchor_count():
+    from program_gen.core.chroma_source import parameter_changes
+    assert not parameter_changes(BASE, BASE.replace('POWER_ON(3.3V);', 'POWER_ON(3.3V); if(value[0]) WAIT(20mS);'))
+    stored = profile(BASE.replace('POWER_ON(3.3V);', 'POWER_ON(3.3V); WAIT(20mS);'), mode='parameter')
+    with pytest.raises(RoundtripConflict):
+        apply_profile(plan(BASE.replace('POWER_ON(3.3V);', 'POWER_ON(3.3V); POWER_ON(3.3V);')), stored)
+
+
 def test_custom_body_survives_and_new_flow_schedule_and_test_number_remain_owned_by_flow():
     custom = BASE.replace('POWER_ON(3.3V);', 'POWER_ON(3.3V);\n  WAIT(10mS);')
     stored = profile(custom)
