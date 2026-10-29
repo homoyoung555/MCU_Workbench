@@ -237,7 +237,9 @@ def build_writeback(editor,profile,proposal,destination):
         result=preview_plan(workbook,compilation,profile['targetId'],roundtrip_profile=residual)
         effective=profile_from_json(result.artifact('roundtrip-profile.json').content)
     else:result=normal;effective=None
-    return {'raw':raw,'remainingProfile':effective,'plan':result,'consumedItems':checked,
+    return {'raw':raw,'remainingProfile':effective,'plan':result,
+            'consumedItems':[c['name'] for c in profile['changes'] if c['id'] in consumed],
+            'projectedItems':checked,
             'workbook':workbook,'compilation':compilation}
 
 
