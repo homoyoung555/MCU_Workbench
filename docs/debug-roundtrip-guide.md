@@ -33,3 +33,9 @@
 
 配置保存在JSON，不自动改原Excel或原有Recipe文本。母本无关修改继续生效；相同参数/函数/资源冲突会阻止生成。硬件布局改变须重新审核。旧完整工程快照仅作为归档兼容保留，不是默认生成路径。见[ADR 0005](adr/0005-native-incremental-input.md)。
 
+# Excel / Recipe 回写（第一轮：Vrefbuf）
+
+已启用正式增量配置时，可在调试回导第5步预览准确单元格旧值/新值，确认后另存母本副本及剩余配置。第一轮仅处理明确的Chroma Vrefbuf限值、ENTER前PPMU预处理、ENTER后WAIT和TRIM SWAIT。无法定位/表达的操作保持未解决，不静默改写。
+
+先载入回写副本，再启用剩余配置正常生成；已写入母本的Vrefbuf操作不再保留JSON覆盖。原母本不覆盖。当前字段示例：`ENTER(PRE_V=0V,PRE_RANGE=32MA,PRE_WAIT=2MS,WAIT=30MS)`，`TRIM(SWAIT=20MS)`。详细所有权及限制见[ADR 0006](adr/0006-excel-recipe-writeback.md)。
+
