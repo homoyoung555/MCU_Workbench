@@ -591,6 +591,7 @@ def _check_dependencies(source, files, profile, conflicts):
         # machine-compiled 2026-10-27 PLN (FORCE_V_PPMU_X parser instruction).
         # Recognition is not a vendor syntax/arity or hardware verification.
         'GetPinChannel', 'GetPGChannel', 'RESULT_MLDPS_EX', 'FORCE_V_PPMU_X',
+        'DEBUG_BREAK',
     }
     parsed = functions(source)
     known_calls |= set(parsed)
@@ -662,7 +663,7 @@ def _check_dependencies(source, files, profile, conflicts):
                 label = re.search(r':\s*([A-Za-z_]\w*)', body[start:end])
                 if label:
                     labels.add(label[1])
-        language = {'int', 'double', 'float', 'char', 'bool', 'long', 'short', 'unsigned', 'signed',
+        language = {'int', 'double', 'float', 'char', 'bool', 'long', 'short', 'unsigned', 'signed', 'CURRENT',
                     'const', 'static', 'void', 'return', 'if', 'else', 'for', 'while', 'do', 'break',
                     'continue', 'switch', 'case', 'default', 'sizeof', 'true', 'false', 'NULL', 'SOCKET'}
         unknown = words - known_words - global_words - local - known_calls - helpers - members - pattern_words - labels - language
