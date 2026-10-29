@@ -311,7 +311,7 @@ _MODULE_ARGUMENTS = {
     "TRIM": False,
 }
 _MODULE_TIME_PARAMETERS = {
-    "ENTER": frozenset(("WAIT",)),
+    "ENTER": frozenset(("WAIT", "PRE_WAIT")),
     "TRIM": frozenset(("FWAIT", "SWAIT")),
     "DAC_ADJ": frozenset(("FWAIT", "SWAIT")),
     "JUDGE": frozenset(("FWAIT", "SWAIT")),
@@ -513,6 +513,12 @@ def _parse_call_arguments(
 
         key, raw_value = (piece.strip() for piece in part.split("=", 1))
         key = key.upper()
+        if module_name=='ENTER' and key in ('PRE_V','PRE_RANGE'):
+            if key in parameter_names:raise FlowCompileError(f'ENTER 参数 {key} 重复')
+            value=raw_value.strip().upper()
+            expression=r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)V' if key=='PRE_V' else r'(?:\d+(?:\.\d*)?|\.\d+)MA'
+            if not re.fullmatch(expression,value):raise FlowCompileError(f'ENTER 参数 {key} 数值或单位错误')
+            parameter_names.add(key);parameters.append(RecipeParameter(name=key,value=value));continue
         if key == "PATTERN" and module_name in _MODULE_PATTERN_PARAMETERS:
             if key in parameter_names:
                 raise FlowCompileError(f"{module_name} 参数 {key} 重复")

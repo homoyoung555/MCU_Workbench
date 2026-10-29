@@ -51,6 +51,13 @@ class NativeTargetRenderer:
                 "render context and ProductCompilation identities differ",
             )
         platform = context.target.platform.casefold()
+        if self._roundtrip_profile and self._roundtrip_profile.get('writebackGuards'):
+            from openpyxl.utils.cell import coordinate_to_tuple
+            for guard in self._roundtrip_profile['writebackGuards']:
+                row,col=coordinate_to_tuple(guard['cell'])
+                actual=self._workbook[guard['sheet']].cell(row,col).value
+                if str(actual if actual is not None else '').strip()!=guard['value'].strip():
+                    raise NativeTargetRenderError('NR.WRITEBACK.WORKBOOK_MISMATCH','请载入回写后的母本副本，或重新审核已变化单元格：'+guard['sheet']+'!'+guard['cell'])
         pattern_root = self._roots.get(platform)
         if pattern_root is None or not pattern_root.is_dir():
             raise NativeTargetRenderError(

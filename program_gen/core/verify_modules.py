@@ -64,6 +64,8 @@ class JudgePeWindowPlan:
 class EnterPlan:
     pattern: PatternResourceRef
     timing_profile: str = "TS_5MHZ"
+    wait: object = None
+    preparation: object = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.pattern, PatternResourceRef):

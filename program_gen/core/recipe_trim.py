@@ -13,6 +13,7 @@ from flow_recipe import (
     parse_recipe,
 )
 from program_gen.core.logical_item import logical_dac_final_symbol, logical_item_name
+from program_gen.core.recipe_preparation import compile_preparation
 
 
 class TrimRecipeError(ValueError):
@@ -30,6 +31,7 @@ class TrimRecipeOperation:
     wait: Optional[RecipeDuration] = None
     force_wait: Optional[RecipeDuration] = None
     set_wait: Optional[RecipeDuration] = None
+    preparation: object = None
 
 
 @dataclass(frozen=True)
@@ -71,7 +73,7 @@ def compile_trim_recipe_plans(
                 if any(
                     operation.time_parameter(name) is not None
                     for operation in executable_row.operations
-                    for name in ("WAIT", "FWAIT", "SWAIT")
+                    for name in ("FWAIT", "SWAIT")
                 ):
                     raise TrimRecipeError(
                         f"FLOW row {executable_row.flow.excel_row}: "
@@ -118,6 +120,7 @@ def compile_trim_recipe_plans(
                             field_width=(operation.dynamic_field.width
                                          if operation.dynamic_field is not None else None),
                             wait=operation.time_parameter("WAIT"),
+                            preparation=compile_preparation(operation,str(flow_frame.iloc[executable_row.flow.excel_row-2].get('meas pin','')).strip()),
                         )
                     )
                 elif operation.name == "DEPEND":

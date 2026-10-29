@@ -9,6 +9,7 @@ from program_gen.recipe_module_registry import RecipeModuleEmission
 from program_gen.render_plan import ResourceRequirement
 from program_gen.core.measurement_resource import MeasurementResource
 from program_gen.platforms.chroma.measurement import mldps_force, mldps_judge
+from program_gen.core.recipe_preparation import duration_text
 
 
 def adapt_enter(plan: EnterPlan) -> RecipeModuleEmission:
@@ -18,6 +19,7 @@ def adapt_enter(plan: EnterPlan) -> RecipeModuleEmission:
             "  TEST_NUM++;",
             f'  TEST_NO(TEST_NUM); DATALOG_MSG="{name}";',
             f"  JUDGE_PAT({name},__{name});",
+            *(("  WAIT("+duration_text(plan.wait)+");",) if plan.wait is not None else ()),
             "",
         ),
         resource_requires=(ResourceRequirement(

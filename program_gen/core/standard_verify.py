@@ -161,6 +161,9 @@ def compile_standard_verify_plans(
             ),
             version_frame,
         )
+        if enter_plan is not None and enter_source is not None:
+            from program_gen.core.recipe_preparation import compile_preparation
+            enter_plan=replace(enter_plan,wait=enter_source.time_parameter('WAIT'),preparation=compile_preparation(enter_source,_cell(record,'meas pin')))
         for index, module in enumerate(module_names):
             source = recipe_operations[index] if recipe_operations else None
             if module == "JUDGE":

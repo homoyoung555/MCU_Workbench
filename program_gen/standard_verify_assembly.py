@@ -255,6 +255,12 @@ def _render_body(name, plan, emissions, platform: str, hardware_bin: str | None)
         lines.append(f"  {power}({plan.initial_power_profile});")
         if measurement.kind is not JudgeMeasurementKind.FREQUENCY and measurement.resource == MeasurementResource.PPMU:
             lines.append(f"  RELAY_ON({measurement.pin},PPMU_PDCL,2mS);")
+        from program_gen.core.recipe_preparation import chroma_preparation
+        for step in plan.steps:
+            if step.module=='ENTER' and step.module_plan is not None:
+                if step.module_plan.preparation is not None and measurement.resource!=MeasurementResource.PPMU:
+                    raise ValueError('ENTER预处理仅支持PPMU管脚')
+                lines.extend(chroma_preparation(step.module_plan.preparation))
         lines.extend(statements)
         if measurement.kind is JudgeMeasurementKind.FREQUENCY:
             lines.append(f"  SET_TFTM_MODE({measurement.pin}, SCHMITT_OFF);")

@@ -10,10 +10,12 @@ from program_gen.render_plan import ResourceRequirement
 
 
 def adapt_enter(plan: EnterPlan) -> RecipeModuleEmission:
+    if plan.preparation is not None:raise ValueError('S100尚未支持ENTER预处理电气设置')
     name = plan.pattern.name
     return RecipeModuleEmission(
         statements=(
             f"\tRUN_PATTERN({name}:START,{name}:END,1,{plan.timing_profile});",
+            *((f"\tWAIT({plan.wait.canonical});",) if plan.wait is not None else ()),
             "",
         ),
         resource_requires=(ResourceRequirement(

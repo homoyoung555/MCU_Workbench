@@ -68,12 +68,13 @@ def module_manual():
         reserved = name not in DESCRIPTIONS
         parameters = [ARGUMENT_HELP.get(name, '不接受位置参数。' if not has_argument else '语法接受二进制位串；当前无可用业务说明。')]
         for key in sorted(_MODULE_TIME_PARAMETERS.get(name, ())):
-            meaning = {'WAIT': '进入配置后等待', 'FWAIT': 'Force 后等待', 'SWAIT': '测量前等待'}[key]
+            meaning = {'WAIT': '进入配置后等待', 'PRE_WAIT':'进入FBIST前的PPMU预处理稳定时间', 'FWAIT': 'Force 后等待', 'SWAIT': 'DAC写入后等待'}[key]
             parameters.append(f'{key}：{meaning}，非负整数 + US/MS，例如 {key}=1MS。')
         for key, values in _MODULE_TEXT_PARAMETERS.get(name, {}).items():
             parameters.append(f'{key}：' + ' / '.join(sorted(values)) + '。')
         if name == 'EXPORT': parameters.append('RAW 保留原始结果；BCD16_MV 为毫伏BCD编码；ADC12_3V3 为3.3V参考的12位ADC编码。')
-        if name == 'ENTER': parameters.append('ROLE 选择 TRIM/VERIFY 配置角色；SHMOO=STEP 按 FLOW step 扫描。')
+        if name == 'ENTER': parameters.append('ROLE选择TRIM/VERIFY；WAIT为进入配置后的等待。PRE_V=0V,PRE_RANGE=32MA,PRE_WAIT=2MS三项共同声明进入FBIST前的PPMU预处理；当前原生Chroma支持。SHMOO=STEP按FLOW step扫描。')
+        if name == 'TRIM': parameters.append('原生Chroma的SWAIT用于每次搜索DAC以及最终DAC写入后的等待。')
         if name in ('ENTER', 'TRIM'):
             parameters.append('PATTERN=完整名称：普通 TRIM 当前行的显式 Pattern；建议通过关联区“选择 Pattern 用途”填写。TRIM 的选择同时用于搜索、DAC调整和最终判定。')
         modules.append({'name': name, 'description': DESCRIPTIONS.get(name, '语法保留名称；当前未发现对应的原生业务执行实现，不建议用于新增流程。'),

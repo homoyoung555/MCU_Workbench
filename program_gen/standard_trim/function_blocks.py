@@ -16,7 +16,7 @@ workbook or global state and never performs I/O or renderer registration.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Tuple
 
 from program_gen.core.run_pattern import PatternResourceRef
@@ -263,6 +263,11 @@ def _chroma_block(
             and measurement.resource == MeasurementResource.PPMU):
         lines.append(syntax.ppmu_relay_on(measurement.pin))
         lines.append("")
+    from program_gen.core.recipe_preparation import chroma_preparation
+    preparations=[op.preparation for op in spec.operations if op.kind=='ENTER' and op.preparation is not None]
+    if len(preparations)>1:raise ValueError('每项只允许一个ENTER预处理')
+    if preparations and measurement.resource!=MeasurementResource.PPMU:raise ValueError('ENTER预处理仅支持PPMU')
+    for preparation in preparations:lines.extend(chroma_preparation(preparation))
     lines.extend(syntax.pattern_run(contracts.fbist.enter_pattern))
 
     for operation in spec.operations:
@@ -296,7 +301,7 @@ def _chroma_operation(
     kind = operation.kind
     if kind == "ENTER":
         lines.extend(NATIVE_RECIPE_MODULE_REGISTRY.emit(
-            "ENTER", _shared_enter_plan(operation.reference), "chroma"
+            "ENTER", replace(_shared_enter_plan(operation.reference),wait=operation.wait), "chroma"
         ).statements)
         return
     if kind == "RUN":
@@ -351,6 +356,7 @@ def _chroma_trim(
         lines.append(f'    sprintf(cycMsg,"{spec.item.lower()}_trim_dac_%d",cyc);')
         lines.append("    cyc++;")
     lines.append(syntax.helper_call_loop(helpers.trim_data_helper))
+    _chroma_recipe_wait(lines,next(op.set_wait for op in spec.operations if op.kind=='TRIM'), '    ')
     lines.append("")
     _emit_pe_window(spec, "chroma", lines, before=True, indent="  ")
     lines.append(
@@ -447,7 +453,14 @@ def _chroma_trim(
     lines.append(
         syntax.helper_call(helpers.trim_data_helper, helpers.dac_final_symbol)
     )
+    _chroma_recipe_wait(lines,next(op.set_wait for op in spec.operations if op.kind=='TRIM'))
     lines.append("")
+
+
+def _chroma_recipe_wait(lines,wait,indent='  '):
+    if wait is not None:
+        from program_gen.core.recipe_preparation import duration_text
+        lines.append(indent+'WAIT('+duration_text(wait)+');')
 
 
 def _chroma_judge(
@@ -643,9 +656,11 @@ def _s100_operation(
     lines: list[str],
 ) -> None:
     syntax = S100Syntax()
+    if operation.preparation is not None or operation.set_wait is not None or operation.force_wait is not None:
+        raise ValueError('S100原生Trim尚未支持本次Recipe预处理/等待配置')
     if operation.kind == "ENTER":
         lines.extend(NATIVE_RECIPE_MODULE_REGISTRY.emit(
-            "ENTER", _shared_enter_plan(operation.reference), "s100"
+            "ENTER", replace(_shared_enter_plan(operation.reference),wait=operation.wait), "s100"
         ).statements)
     elif operation.kind == "RUN":
         lines.append(syntax.pattern_run_enter(operation.reference))

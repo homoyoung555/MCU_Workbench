@@ -35,6 +35,8 @@
     $('incremental-summary').hidden = !incrementalMode(); $('incremental-changes').hidden = !incrementalMode(); $('incremental-ack-wrap').hidden = !incrementalMode();
     $('preview-button').disabled = !state?.loaded || !targetId();
     $('deactivate').disabled = !state?.activeProfileId;
+    $('writeback-prepare').disabled = !state?.activeProfileId || !state?.loaded;
+    $('writeback-apply').disabled = state?.lastWriteback?.status !== 'prepared' || !state.lastWriteback.changes?.length || !$('ack-writeback').checked;
     ['baseline', 'edited'].forEach(role => { $('upload-' + role).disabled = !$(role + '-file').files.length; });
     $('import-profile').disabled = !$('profile-file').files.length;
     document.querySelectorAll('[data-unavailable="true"]').forEach(el => { el.disabled = true; });
@@ -224,7 +226,19 @@
       host.append(node('p', upload ? '已上传：' + upload.name : '尚未上传', 'muted'));
       if (upload) host.append(node('p', 'SHA256：' + upload.sha256, 'hash'));
     });
-    renderChanges(); renderProfiles(); renderPreview(); controls();
+    renderChanges(); renderProfiles(); renderPreview();
+    const wb=$('writeback-result');wb.replaceChildren();
+    const written=state?.lastWriteback;
+    if(written){
+      if(written.status==='saved'){
+        wb.append(node('p','已另存：'+written.workbookPath),node('p','剩余配置：'+(written.remainingProfilePath || '无')),
+          node('p','请先在主页面载入回写副本，再启用剩余配置。原母本保留，已回写操作不再由JSON覆盖。','notice'));
+      }else{
+        wb.append(node('p',`拟修改 ${written.changes.length} 个单元格，移除 ${written.consumed.length} 个函数的JSON覆盖。`));
+        wb.append(code('准确回写清单',JSON.stringify(written.changes,null,2)),code('尚未回写',JSON.stringify(written.unresolved,null,2)));
+      }
+    }
+    controls();
   }
   async function upload(role, inputId) {
     const file = $(inputId).files[0];
@@ -243,6 +257,9 @@
   $('scope').addEventListener('change', () => { $('ack-save').checked = false; $('ack-project').checked = false; $('ack-incremental').checked=false; renderOmitted(); controls(); });
   $('deactivate').addEventListener('click', () => action(() => update('activate', { profileId: null }), '已停用当前 Profile。'));
   $('preview-button').addEventListener('click', () => action(() => update('preview', { targetId: targetId() }), '三方预览完成，请审核结果。'));
+  $('writeback-prepare').addEventListener('click',()=>action(async()=>{$('ack-writeback').checked=false;await update('writeback_prepare',{});},'回写清单已生成，请审核后另存。'));
+  $('writeback-apply').addEventListener('click',()=>action(()=>update('writeback_apply',{planId:state.lastWriteback.planId,confirm:$('ack-writeback').checked}),'母本副本和剩余配置已保存；请载入副本后使用剩余配置。'));
+  $('ack-writeback').addEventListener('change',controls);
   $('target').addEventListener('change', () => { $('ack-save').checked = false; renderProfiles(); controls(); });
   ['baseline-file', 'edited-file', 'profile-file', 'ack-save', 'ack-omitted', 'ack-project','ack-incremental'].forEach(id => $(id).addEventListener('change', controls));
   $('profile-name').addEventListener('input', controls);

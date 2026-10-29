@@ -52,6 +52,7 @@ class TrimOperation:
     set_wait: object = None
     source_symbol: Optional[str] = None
     helper_name: Optional[str] = None
+    preparation: object = None
 
 
 @dataclass(frozen=True)
@@ -477,6 +478,7 @@ def _compile_spec(
                     "ENTER",
                     reference=operation.pattern_name,
                     wait=operation.wait,
+                    preparation=operation.preparation,
                     value_source=operation.value_source,
                     value=operation.value,
                     default_value=operation.default_value,

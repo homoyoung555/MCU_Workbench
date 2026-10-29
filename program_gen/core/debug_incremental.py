@@ -165,6 +165,9 @@ def from_data(data):
     expected=[{k:c.get(k) for k in ('kind','name','before','after','mode','parameterCandidates','resourceBytes')} for c in rebuilt['changes']]
     actual=[{k:c.get(k) for k in ('kind','name','before','after','mode','parameterCandidates','resourceBytes')} for c in data['changes']]
     if expected!=actual:raise ValueError('增量操作与基线不一致')
+    guards=data.get('writebackGuards',[])
+    if not isinstance(guards,list) or len(guards)>1000 or any(not isinstance(g,dict) or set(g)!= {'sheet','cell','value'} or g['sheet']!='FLOW' or not re.fullmatch(r'[A-Z]+[1-9]\d*',str(g['cell'])) or not isinstance(g['value'],str) for g in guards):raise ValueError('回写副本约束无效')
+    if guards:rebuilt['writebackGuards']=guards
     return rebuilt
 
 
@@ -228,6 +231,7 @@ def apply_incremental(plan,profile):
     effective=compile_incremental({'target':asdict(plan.target),'targetId':plan.target.identity,'_binding':_binding(current),
         '_baseFiles':{n:base64.b64encode(v).decode() for n,v in current.files.items()},
         '_editedFiles':{n:base64.b64encode(v).decode() for n,v in files.items()}},profile['name'])
+    if profile.get('writebackGuards'):effective['writebackGuards']=profile['writebackGuards']
     for name,data in [('roundtrip-profile.json',effective),('roundtrip-applied.json',{'schema':SCHEMA,'scope':'incremental','changes':profile['changes'],'dynamicChecks':dynamic,'validation':{'compiled':False,'hardware':False}})]:
         files[name]=json.dumps(data,ensure_ascii=False,indent=2).encode()
     artifacts=[]

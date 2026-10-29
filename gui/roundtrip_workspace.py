@@ -17,6 +17,7 @@ class RoundtripWorkspace:
         self.session, self.root = session, Path(root)
         self.uploads, self.analysis, self.last_preview = {}, None, None
         self.profiles, self.active_id = {}, None
+        self.last_writeback,self._writeback_plan=None,None
         for path in sorted(self.root.glob('*.json')):
             if not re.fullmatch(r'[0-9a-f]{24}', path.stem):
                 continue
@@ -61,7 +62,7 @@ class RoundtripWorkspace:
                 'uploads': {role: ({'name': record['name'], 'sha256': record['sha256']} if record else None)
                             for role, record in ((r, self.uploads.get(r)) for r in ('baseline', 'edited'))},
                 'analysis': analysis, 'profiles': profiles, 'activeProfileId': self.active_id,
-                'lastPreview': deepcopy(self.last_preview)}
+                'lastPreview': deepcopy(self.last_preview),'lastWriteback':deepcopy(self.last_writeback)}
 
     def upload(self, raw, name, role):
         from hashlib import sha256
@@ -149,6 +150,9 @@ class RoundtripWorkspace:
         identity = payload.get('profileId')
         if identity is not None and identity not in self.profiles:
             raise ValueError('回导配置不存在')
+        if identity is not None:
+            from gui.roundtrip_writeback import validate_writeback_guards
+            validate_writeback_guards(self.session.editor,self.profiles[identity])
         self.active_id = identity
         self._write(self.root / 'active.json', {'profileId': identity})
         self.session.checked = None
@@ -165,6 +169,8 @@ class RoundtripWorkspace:
             self.last_preview['warnings'].append('未启用回导配置，后续按母本生成')
         else:
             try:
+                from gui.roundtrip_writeback import validate_writeback_guards
+                validate_writeback_guards(self.session.editor,active)
                 applied = apply_profile(normal, active)
                 self.last_preview.update(applied=applied.identity != normal.identity,
                                          warnings=[('工程快照接管完整 PLN/PAT/DEC（含流程、全局配置、针卡）；基线已核对。'
@@ -193,3 +199,44 @@ class RoundtripWorkspace:
         if identity not in self.profiles:
             raise ValueError('回导配置不存在')
         return json.dumps(self.profiles[identity], ensure_ascii=False, indent=2).encode('utf-8')
+
+    def writeback_prepare(self,payload):
+        from gui.roundtrip_writeback import prepare_writeback
+        from program_gen.core.debug_roundtrip import _digest
+        profile=self.active_profile()
+        if profile is None:raise ValueError('请先启用需要回写的增量配置')
+        self._current(profile['targetId'])
+        proposal=prepare_writeback(self.session.editor,profile)
+        identity=_digest([self.session.editor.sha256,profile,proposal])[:24]
+        self._writeback_plan={'id':identity,'profile':profile,'proposal':proposal}
+        self.last_writeback={'status':'prepared','planId':identity,**proposal}
+        return self.state()
+
+    def writeback_apply(self,payload):
+        if payload.get('confirm') is not True:raise ValueError('请确认回写清单后另存母本副本')
+        stored=self._writeback_plan
+        if stored is None or payload.get('planId')!=stored['id']:raise ValueError('回写计划过期，请重新预览')
+        self._current(stored['profile']['targetId'])
+        from program_gen.core.debug_roundtrip import _digest
+        if _digest(self.active_profile())!=_digest(stored['profile']):raise ValueError('启用配置已改变，请重新预览回写')
+        from gui.roundtrip_writeback import build_writeback
+        folder=self.root/'writebacks'/stored['id']
+        if folder.exists():raise ValueError('该回写计划已保存，请使用已保存的副本')
+        path=folder/(Path(self.session.editor.name).stem+'_回写副本.xlsx')
+        result=build_writeback(self.session.editor,stored['profile'],stored['proposal'],path)
+        folder.mkdir(parents=True,exist_ok=False)
+        path.write_bytes(result['raw'])
+        residual=result['remainingProfile'];residual_path=None
+        if residual is not None:
+            residual['id']=secrets.token_hex(12)
+            self._write(self.root/(residual['id']+'.json'),residual)
+            self.profiles[residual['id']]=residual
+            residual_path=folder/'剩余增量配置.json';self._write(residual_path,residual)
+        report={'workbookPath':str(path.resolve()),'remainingProfilePath':str(residual_path.resolve()) if residual_path else None,
+                'remainingProfileId':residual['id'] if residual else None,'consumedItems':result['consumedItems'],
+                'changes':stored['proposal']['changes'],'unresolved':stored['proposal']['unresolved'],
+                'originalUnmodified':True,'plainWorkbookGenerationCompared':True,
+                'note':'请先载入回写副本，再启用剩余配置；已回写操作已移除。'}
+        self._write(folder/'回写报告.json',report)
+        self.last_writeback={'status':'saved','planId':stored['id'],**report}
+        return self.state()
