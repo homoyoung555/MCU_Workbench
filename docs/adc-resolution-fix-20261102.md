@@ -16,4 +16,6 @@ SWD会话实际填写的是target=16384、DAC bit=/，上一版只接DAC bit，�
 
 SWD提供的真实文件SHA256 26c0dcbefff881089dd2cb2aa47a3e56ec3caf037b23191f1bd92bec5512f395未修改，整表编译通过，ADC1/2/3分别15/15/20个slot，14位码、16位Capture；CH4为496，326..666。半量程对照target=4096为2048、16384为8192。24项定向测试通过。
 
-两套散装源码ADC/flow_input均核对与旧基线完全相同后单独备份同步，避免CLI继续用旧代码。备份checkpoints/before-adc-target14-20261102。
+散装源码的ADC和flow_input两个文件均核对与旧基线完全相同后单独备份同步，避免CLI继续用旧代码。备份checkpoints/before-adc-target14-20261102。
+
+最终发布5e34951，源码和EXE内嵌后端均使用SWD原文件通过整表编译，25项定向测试通过。最终安装目录MCU_Workbench_App_ADC_target14_20261102；两套启动脚本已更新。验证记录TEMP/ADC_target14修复_20261102/SWD实际文件验证_打包.json，源码入口同目录源码.json。未修改SWD工作簿或固件，也未发消息到其他会话。
