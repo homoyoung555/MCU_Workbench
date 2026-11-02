@@ -37,7 +37,7 @@ from program_gen.flow_kinds import FlowOperation
 _ADC_RECIPE = ("SWD_CAPTURE", "ADC_JUDGE")
 _ADC_KEIL_SRAM_RECIPE = ("RUN_SEQUENCE", "SRAM_CAPTURE", "ADC_JUDGE")
 _ADC_KEIL_DIGITAL_RECIPE = ("RUN_SEQUENCE", "JUDGE")
-_CODE_SCALE = 4096
+_DEFAULT_CODE_BITS = 12
 
 
 def adc_pattern_names(adc_id: str) -> tuple[str, str]:
@@ -288,6 +288,7 @@ def _compile_phase(
             "ADC.VERSION.SWD_PIN_MISSING", operation.row,
             "SWD/SRAM capture requires VERSION SWD PIN",
         )
+    code_bits = _resolution_bits(record.get("DAC bit"),operation.row)
     slots = tuple(
         _compile_slot(
             operation.row,
@@ -295,6 +296,7 @@ def _compile_phase(
             pins[channel],
             channels[channel],
             reference_voltage,
+            code_bits,
         )
         for channel in expected_channels
     )
@@ -365,7 +367,7 @@ def _compile_phase(
         reference_voltage=reference_voltage,
         capture_pin=capture_pin,
         slots=slots,
-        capture=AdcCaptureContract(slot_count=slot_count),
+        capture=AdcCaptureContract(slot_count=slot_count,code_width_bits=code_bits),
         kind=kind,
         effective_recipe=recipe,
         pattern_roles=pattern_roles,
@@ -375,12 +377,26 @@ def _compile_phase(
     )
 
 
+def _resolution_bits(value, row):
+    # Blank legacy mothers used implicit 12-bit codes, not capture word width.
+    if _text(value) in ('','/'):
+        return _DEFAULT_CODE_BITS
+    try:
+        number=float(value)
+        if pd.api.types.is_bool(value) or not math.isfinite(number) or not number.is_integer() or not 1<=number<=16:
+            raise ValueError()
+    except (TypeError,ValueError,OverflowError) as error:
+        raise AdcTestCompileError('ADC.RESOLUTION.INVALID',row,'FLOW DAC bit must be an integer from 1 to 16 (blank uses 12)') from error
+    return int(number)
+
+
 def _compile_slot(
     row: int,
     channel: int,
     logical_pin: str,
     stimulus: tuple[float, int],
     reference_voltage: float,
+    code_bits: int = _DEFAULT_CODE_BITS,
 ) -> AdcCaptureSlot:
     expected_voltage, tolerance = stimulus
     if not 0 <= expected_voltage <= reference_voltage:
@@ -389,13 +405,14 @@ def _compile_slot(
             row,
             f"CH{channel} voltage {expected_voltage} must be within 0..{reference_voltage}",
         )
-    expected_code = int(round(expected_voltage / reference_voltage * _CODE_SCALE))
+    code_scale = 1 << code_bits
+    expected_code = int(round(expected_voltage / reference_voltage * code_scale))
     low_limit, high_limit = expected_code - tolerance, expected_code + tolerance
-    if not 0 <= low_limit <= high_limit < _CODE_SCALE:
+    if not 0 <= low_limit <= high_limit < code_scale:
         raise AdcTestCompileError(
             "ADC.LIMIT.OUT_OF_RANGE",
             row,
-            f"CH{channel} limits {low_limit}..{high_limit} must fit 12-bit code range",
+            f"CH{channel} limits {low_limit}..{high_limit} must fit {code_bits}-bit code range",
         )
     source_kind = (
         AdcSourceKind.INTERNAL
