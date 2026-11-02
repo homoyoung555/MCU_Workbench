@@ -70,3 +70,10 @@ def test_invalid_full_scale_is_not_silently_ignored(target):
 
 def test_conflicting_resolution_columns_are_rejected():
     with pytest.raises(AdcTestCompileError,match='ADC.RESOLUTION.CONFLICT'):compile_bits(12,16384)
+
+
+def test_keil_digital_target_stays_hl_in_gui():
+    from program_gen.core.flow_input import _specialized_fields
+    model=_specialized_fields('ADC_TEST','keil',{'FV/FI':'ADC1','Recipe':'RUN_SEQUENCE-JUDGE'})
+    fields=[f for f in model['fields'] if f['name']=='target']
+    assert len(fields)==1 and fields[0]['label']=='期望值'

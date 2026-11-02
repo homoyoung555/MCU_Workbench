@@ -160,7 +160,8 @@ def _specialized_fields(kind, mode, values):
             capture = kind == 'ADC_TEST' and 'SRAM_CAPTURE' in recipe.upper()
             if not capture:
                 for name in ('meas pin','target'):
-                    del fixed[name]
+                    fixed.pop(name,None)
+                fields=[f for f in fields if f['name'] not in ('meas pin','target')]
                 fields.extend((_field('meas pin','判定引脚',True,'多个引脚用 + 连接，与 H/L 位数一致。'),
                                _field('target','期望值',True,'数字判定填写 H/L 序列；通用 KEIL 量测填写目标数值。')))
                 if kind == 'VERIFY_KEIL':
