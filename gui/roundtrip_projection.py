@@ -4,6 +4,12 @@ from openpyxl.utils.cell import get_column_letter
 from program_gen.core.sequence_reverse import reverse_firmware_function
 from program_gen.core.pattern_reverse import reverse_page_pattern, _parse
 from program_gen.core.addr_map import _parse_verilog_int
+from program_gen.core.chroma_source import structural_mask
+
+
+def timing_contract_200ns(text):
+    text=structural_mask(text,strings=False)
+    return bool(re.search(r"\bTIME\s+FSCLK_TYP\s*=\s*200(?:\.0+)?nS\s*;",text,re.I)) and re.findall(r"\bRATEN\s*\(\s*TS1\s*,\s*([^,)]+)\s*\)",text)==['FSCLK_TYP'] and len(re.findall(r"\bFSCLK_TYP\s*=(?!=)",text))==1
 
 
 def extend_projection(editor,profile,result):
@@ -33,6 +39,7 @@ def extend_projection(editor,profile,result):
             if str(d.get('CP NO')).casefold()==profile['target']['cp'].casefold() and str(d.get('item')).casefold()==c['name'].casefold():rows.append((rn,d))
         if not rows or any(str(d.get('mode')).lower() not in ('hex','keil') for _,d in rows):continue
         try:
+            if not timing_contract_200ns(_package(edited).text):raise ValueError('TS1=200ns时序契约无法确认，保留代码快照')
             phases=reverse_firmware_function(c['after'] or '',edited)
             if len(phases)>len(rows):raise ValueError('目标阶段数超过源行，需显式增加FLOW行后重试')
             pending=[]

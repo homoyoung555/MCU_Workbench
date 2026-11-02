@@ -36,3 +36,11 @@ def test_new_sessions_render_on_both_platforms():
     from program_gen.platform_program.facts import PinBinding
     cf=replace(_facts('CP1'),platform='chroma',pins=_facts('CP1').pins+(PinBinding('PA13','io',2,('2',)),PinBinding('PA11','io',3,('3',))))
     assert chroma(plan,'Demo',1,cf).content.count('POWER_ON(')==2
+
+
+def test_unknown_or_modified_clock_blocks_step_projection():
+    from gui.roundtrip_projection import timing_contract_200ns
+    source='TIME FSCLK_TYP=200nS; setup(){RATEN(TS1,FSCLK_TYP);}'
+    assert timing_contract_200ns(source)
+    assert not timing_contract_200ns(source.replace('200nS','100nS'))
+    assert not timing_contract_200ns(source+'test(){FSCLK_TYP=100nS;}')
