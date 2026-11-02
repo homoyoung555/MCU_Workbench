@@ -129,7 +129,9 @@ def _specialized_fields(kind, mode, values):
         fixed['Recipe'] = kind
         if kind == 'ADC_TEST':
             fixed.pop('DAC bit',None)
-            fields.insert(0,_field('DAC bit','ADC 位数',False,'填写1～16的整数，量化码数为2^bit；空白或/兼容12位。Capture仍按16位存储。',default='12'))
+            fixed.pop('target',None)
+            fields.insert(0,_field('target','ADC 满量程码数',False,'填写2^N：4096=12位、16384=14位；与DAC bit可二选一，同时填写须一致。',default='4096'))
+            fields.insert(0,_field('DAC bit','ADC 位数',False,'填写1～16的整数，量化码数为2^bit；空白或/兼容12位。与target可二选一，同时填写须一致；Capture仍按16位存储。',default='/'))
             adc_id = _text(values.get('FV/FI')).upper()
             fixed.update({'FV/FI': adc_id, 'sub': adc_id, 'Recipe': 'SWD_CAPTURE-ADC_JUDGE'})
             fields = [f for f in fields if f['name'] != 'sub']

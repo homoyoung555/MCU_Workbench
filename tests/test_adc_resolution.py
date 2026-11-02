@@ -5,9 +5,9 @@ from program_gen.flow_kinds import compile_flow_rows
 from program_gen.core.adc_test import compile_adc_test_plans,AdcTestCompileError
 
 
-def compile_bits(bits):
+def compile_bits(bits,target="/"):
     labels=['CP NO','item','relay','sub','type','Recipe','OTP','UID','PUMP','mode','DAC bit','step','LINE','Bisection','PE','FV/FI','meas pin','low_range(%)','target','high_range(%)','UNIT','Hbin','Sbin','Vcc']
-    record={k:'/' for k in labels};record.update({'CP NO':'CP3','item':'Adc_Test','sub':'ADC1','type':'verify','Recipe':'SWD_CAPTURE-ADC_JUDGE','mode':'swd','DAC bit':bits,'FV/FI':'ADC1','Hbin':27,'Sbin':27,'Vcc':'VCC_TYP','OTP':'no','UID':'no','PUMP':'no','PE':'no'})
+    record={k:'/' for k in labels};record.update({'CP NO':'CP3','item':'Adc_Test','sub':'ADC1','type':'verify','Recipe':'SWD_CAPTURE-ADC_JUDGE','mode':'swd','DAC bit':bits,'target':target,'FV/FI':'ADC1','Hbin':27,'Sbin':27,'Vcc':'VCC_TYP','OTP':'no','UID':'no','PUMP':'no','PE':'no'})
     flow=pd.DataFrame([record]);pattern=pd.DataFrame(columns=['item','addr','description','pattern'])
     return next(iter(compile_adc_test_plans(compile_flow_rows(flow,workbook_identity='w',source_sha256='s'),compile_recipe_rows(flow,pattern),flow,pd.DataFrame([{'ADC':'ADC1','Chanel':0,'force':0.3,'limit':64}]),pd.DataFrame([{'pin':'PA0','analog':'ADC1_IN0'}]),pd.DataFrame([{'CP num':'CP3','vcc typ':3.3,'SWD PIN':'PA13','GET PIN':'PA0'}])).values()))
 
@@ -54,3 +54,19 @@ def test_adc_gui_does_not_clear_or_fix_the_resolution_field():
     assert 'DAC bit' not in model['fixedValues']
     assert 'DAC bit' not in model['clearFields']
     assert any(f['name']=='DAC bit' for f in model['fields'])
+
+
+@pytest.mark.parametrize('scale,code',[(4096,2048),(16384,8192)])
+def test_target_full_scale_drives_half_reference_code(scale,code):
+    from program_gen.core.adc_test import _resolution_bits,_compile_slot
+    bits=_resolution_bits('/',0,scale)
+    assert _compile_slot(0,0,'PA0',(1.65,10),3.3,bits).expected_code==code
+
+
+@pytest.mark.parametrize('target',[0,4095,16383,'bad',1.5])
+def test_invalid_full_scale_is_not_silently_ignored(target):
+    with pytest.raises(AdcTestCompileError,match='ADC.RESOLUTION.INVALID'):compile_bits('/',target)
+
+
+def test_conflicting_resolution_columns_are_rejected():
+    with pytest.raises(AdcTestCompileError,match='ADC.RESOLUTION.CONFLICT'):compile_bits(12,16384)

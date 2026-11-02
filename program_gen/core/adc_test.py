@@ -288,7 +288,7 @@ def _compile_phase(
             "ADC.VERSION.SWD_PIN_MISSING", operation.row,
             "SWD/SRAM capture requires VERSION SWD PIN",
         )
-    code_bits = _resolution_bits(record.get("DAC bit"),operation.row)
+    code_bits = _resolution_bits(record.get("DAC bit"),operation.row,record.get("target") if recipe!=_ADC_KEIL_DIGITAL_RECIPE else None)
     slots = tuple(
         _compile_slot(
             operation.row,
@@ -377,17 +377,28 @@ def _compile_phase(
     )
 
 
-def _resolution_bits(value, row):
-    # Blank legacy mothers used implicit 12-bit codes, not capture word width.
-    if _text(value) in ('','/'):
-        return _DEFAULT_CODE_BITS
-    try:
-        number=float(value)
-        if pd.api.types.is_bool(value) or not math.isfinite(number) or not number.is_integer() or not 1<=number<=16:
-            raise ValueError()
-    except (TypeError,ValueError,OverflowError) as error:
-        raise AdcTestCompileError('ADC.RESOLUTION.INVALID',row,'FLOW DAC bit must be an integer from 1 to 16 (blank uses 12)') from error
-    return int(number)
+def _resolution_bits(value, row, target=None):
+    bits=None
+    if _text(value) not in ('','/'):
+        try:
+            number=float(value)
+            if pd.api.types.is_bool(value) or not math.isfinite(number) or not number.is_integer() or not 1<=number<=16:raise ValueError()
+            bits=int(number)
+        except (TypeError,ValueError,OverflowError) as error:
+            raise AdcTestCompileError('ADC.RESOLUTION.INVALID',row,'FLOW DAC bit must be an integer from 1 to 16') from error
+    if _text(target) not in ('','/'):
+        try:
+            number=float(target)
+            if pd.api.types.is_bool(target) or not math.isfinite(number) or not number.is_integer():raise ValueError()
+            scale=int(number)
+            if not 2<=scale<=65536 or scale & (scale-1):raise ValueError()
+        except (TypeError,ValueError,OverflowError) as error:
+            raise AdcTestCompileError('ADC.RESOLUTION.INVALID',row,'ADC FLOW target must be full-scale code count 2^N, e.g. 4096 or 16384') from error
+        target_bits=scale.bit_length()-1
+        if bits is not None and bits!=target_bits:
+            raise AdcTestCompileError('ADC.RESOLUTION.CONFLICT',row,'FLOW target and DAC bit specify different ADC resolutions')
+        return target_bits
+    return bits if bits is not None else _DEFAULT_CODE_BITS
 
 
 def _compile_slot(
