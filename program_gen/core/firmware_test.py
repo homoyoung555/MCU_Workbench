@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from types import MappingProxyType
 from typing import Mapping
@@ -28,6 +28,7 @@ from program_gen.core.run_sequence import (
     ForceStopAction,
     NativeRunSequenceAction,
     RepowerAction,
+    SendCodeAction,
     RunSequenceCompileError,
     parse_run_sequence_step,
 )
@@ -66,6 +67,7 @@ class KeilPhase:
     actions: tuple[NativeRunSequenceAction | FirmwareForceAction, ...]
     judge: FirmwareJudgePlan
     cleanup_actions: tuple[ClockStopAction, ...] = ()
+    new_power_session: bool = False
 
     @property
     def effective_recipe(self) -> tuple[str, ...]:
@@ -209,6 +211,8 @@ def compile_firmware_test_plans(
                     force if action is marker else action
                     for action in parsed_actions
                 )
+                if any(op.name=="RUN_SEQUENCE" and op.named_parameter("SEND")=="LEGACY_LAST_BIT" for op in phase.operations):
+                    compiled_actions=tuple(replace(a,legacy_tail=True) if isinstance(a,SendCodeAction) else a for a in compiled_actions)
                 phase = KeilPhase(
                     phase.row,
                     phase.sub,
@@ -218,6 +222,7 @@ def compile_firmware_test_plans(
                     compiled_actions,
                     phase.judge,
                     _clock_cleanup_for(compiled_actions),
+                    any(op.name=="RUN_SEQUENCE" and op.named_parameter("SESSION")=="NEW" for op in phase.operations),
                 )
             except (RunSequenceCompileError, FirmwareForceCompileError) as exc:
                 raise FirmwareTestCompileError(
@@ -250,7 +255,9 @@ def compile_firmware_test_plans(
             else "FIRMWARE_RUN_TEST"
         )
         compiled_phases = tuple(phases)
-        if typed_kind == "FIRMWARE_RUN_TEST" and len({
+        if any(isinstance(p,KeilPhase) and p.new_power_session for p in compiled_phases) and not all(isinstance(p,KeilPhase) and p.new_power_session for p in compiled_phases):
+            raise FirmwareTestCompileError("FW.SESSION.MIXED",compiled_phases[0].row,"SESSION=NEW必须覆盖该测试项所有阶段")
+        if typed_kind == "FIRMWARE_RUN_TEST" and not all(p.new_power_session for p in compiled_phases) and len({
             phase.power_profile for phase in compiled_phases
         }) != 1:
             raise FirmwareTestCompileError(
@@ -277,6 +284,7 @@ def _execution_steps_for(
         if (
             typed_kind == "FIRMWARE_RUN_TEST"
             and steps
+            and not (isinstance(phase, KeilPhase) and phase.new_power_session)
             and isinstance(steps[-1], KeilPhase)
             and steps[-1].sub != phase.sub
             and not (isinstance(phase, KeilPhase)
@@ -423,3 +431,12 @@ def _default_pins(version: pd.DataFrame) -> Mapping[str, str]:
             )
         result[cp] = pin
     return MappingProxyType(result)
+
+
+def explicit_firmware_sessions(plan):
+    """Explicit source power boundaries; old recipes keep historical behavior."""
+    if not any(isinstance(p,KeilPhase) and p.new_power_session for p in plan.phases):
+        return None
+    if any(not isinstance(p,KeilPhase) or not p.new_power_session for p in plan.phases):
+        raise ValueError('FW.SESSION.MIXED: explicit NEW sessions must cover every phase')
+    return tuple((p,) for p in plan.phases)

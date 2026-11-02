@@ -48,6 +48,7 @@ class SendCodeAction:
     pin: str
     value: int
     explicit_pin: bool = False
+    legacy_tail: bool = False
 
 
 @dataclass(frozen=True, slots=True)

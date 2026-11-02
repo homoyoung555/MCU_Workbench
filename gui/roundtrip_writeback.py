@@ -195,7 +195,8 @@ def prepare_writeback(editor,profile):
                      'resource':'保留独立PAT/DEC资源差异'}[c['kind']])
             result['unresolved'].append({'item':c['name'],'reason':reason})
     result['note']='可配置字段回写母本；其余按单项代码、共享依赖、流程和资源分别保留，不接管完整PLN'
-    return result
+    from gui.roundtrip_projection import extend_projection
+    return extend_projection(editor,profile,result)
 
 
 def build_writeback(editor,profile,proposal,destination):
@@ -223,13 +224,60 @@ def build_writeback(editor,profile,proposal,destination):
     for change in profile['changes']:
         if change['id'] not in consumed and change['id'] not in projected:continue
         name=change['name'];expected=projected.get(change['id'],{}).get('expected',change['after'])
+        if change['kind']=='resource':
+            import base64
+            from program_gen.core.pattern_reverse import reverse_page_pattern
+            original=base64.b64decode(profile['baseFiles'][name]);current=normal.artifact(name).content
+            actual_words=reverse_page_pattern(original,current)
+            keys=lambda words:{(w['page'],w['word'],w['before'],w['after']) for w in words}
+            if keys(actual_words)!=keys(projected[change['id']]['words']):raise ValueError('ADDR_MAP独立生成未还原数据：'+name)
+            checked.append(name);continue
         actual=parsed[name].source if change['kind']=='function' and name in parsed else globals_.get(name,(0,0,''))[2]
-        if not _same_source(actual,expected):
+        if projected.get(change['id'],{}).get('sequence'):
+            from program_gen.core.sequence_reverse import reverse_firmware_function
+            expected_phases=projected[change['id']]['sequence']
+            actual_phases=reverse_firmware_function(actual,{a.relative_path:a.content for a in normal.artifacts})
+            if json.dumps(actual_phases,sort_keys=True)!=json.dumps(expected_phases,sort_keys=True):raise ValueError('step独立生成未还原序列：'+name)
+        elif not _same_source(actual,expected):
             raise ValueError('回写后仅靠母本未能还原该测试项，未保存：'+name)
         checked.append(name)
+    # ADDR_MAP defaults may feed existing runtime initialization. Rebase only
+    # assignments owned by the changed registers/fields, never arbitrary bodies.
+    from program_gen.core.logical_item import logical_dac_final_symbol
+    from program_gen.core.chroma_source import structural_mask
+    from openpyxl.utils.cell import coordinate_to_tuple
+    changed_rows={coordinate_to_tuple(c['cell'])[0] for c in proposal['changes'] if c['sheet']=='ADDR_MAP'}
+    default_symbols=set()
+    for reg in compilation.plan.catalogs.addr_map.registers:
+        if reg.row_index+2 in changed_rows:
+            default_symbols.add('REG_'+reg.register.upper())
+            default_symbols.update(logical_dac_final_symbol(f.name) for f in reg.fields)
+    def initialization_only(old,new):
+        if not default_symbols:return False
+        pattern=r'\b('+'|'.join(re.escape(n) for n in sorted(default_symbols))+r')\s*(\[SOCKET\])?\s*=(?!=)[^;]+;'
+        canon=lambda value:normalized(re.sub(pattern,lambda m:m[1]+(m[2] or '')+'=DEFAULT;',structural_mask(value,strings=False)))
+        return canon(old)==canon(new)
     residual=deepcopy(profile);residual['changes']=[c for c in residual['changes'] if c['id'] not in consumed]
+    dependent=[]
     for change in residual['changes']:
-        if change['id'] in projected:change['before']=parsed[change['name']].source
+        name=change['name']
+        if change['kind']=='function' and change['id'] not in projected and name in parsed and change.get('before'):
+            generated=parsed[name].source
+            if not _same_source(change['before'],generated) and initialization_only(change['before'],generated):
+                from program_gen.core.default_initialization import merge_default_initializations
+                change['after']=merge_default_initializations(change['before'],generated,change['after'],default_symbols)
+                change['before']=generated;dependent.append(name)
+        elif change['kind']=='resource' and change['id'] not in projected and name not in {a.relative_path for a in normal.artifacts}:
+            # Newly native sequences no longer request old transport resources;
+            # keep their explicitly imported bytes for remaining custom items.
+            change['before']=None
+
+    for change in residual['changes']:
+        if change['id'] in projected:
+            if change['kind']=='resource':
+                from program_gen.core.debug_roundtrip import _digest
+                change['before']=_digest(normal.artifact(change['name']).content)
+            else:change['before']=parsed[change['name']].source
     guards={(g['sheet'],g['cell']):g for g in profile.get('writebackGuards',[])}
     guards.update({(c['sheet'],c['cell']):{'sheet':c['sheet'],'cell':c['cell'],'value':c['value']} for c in proposal['changes']})
     residual['writebackGuards']=list(guards.values())
@@ -239,7 +287,7 @@ def build_writeback(editor,profile,proposal,destination):
     else:result=normal;effective=None
     return {'raw':raw,'remainingProfile':effective,'plan':result,
             'consumedItems':[c['name'] for c in profile['changes'] if c['id'] in consumed],
-            'projectedItems':checked,
+            'projectedItems':checked,'dependentInitializations':dependent,
             'workbook':workbook,'compilation':compilation}
 
 

@@ -26,6 +26,7 @@ from program_gen.core.firmware_test import (
     FirmwareTestPlan,
     KeilPhase,
     _execution_steps_for,
+    explicit_firmware_sessions,
 )
 from program_gen.core.run_sequence import (
     LevelSequenceAction,
@@ -64,7 +65,10 @@ class _Renderer:
 
     def render(self, name: str) -> FirmwareBodyRender:
         self.lines.extend((f"{name}()", "{"))
-        if self.plan.typed_kind == "FIRMWARE_FUNCTION_TEST":
+        sessions=explicit_firmware_sessions(self.plan)
+        if sessions is not None:
+            for session in sessions:self._session(session)
+        elif self.plan.typed_kind == "FIRMWARE_FUNCTION_TEST":
             index = 0
             while index < len(self.plan.phases):
                 phase = self.plan.phases[index]
@@ -599,11 +603,12 @@ def generate_send_code_resource(action: SendCodeAction) -> ResourceRequest:
     frames = []
     for value in range(256):
         label = send_label(value)
-        vectors = "\n".join(f"  *{bit}*RPT 422;" for bit in f"{value:08b}")
+        vectors = "\n".join(f"  *{bit}*RPT {502 if action.legacy_tail and i==7 else 422};" for i,bit in enumerate(f"{value:08b}"))
+        tail="" if action.legacy_tail else "  *0*RPT 502;\n"
         frames.append(
             f"{label}_ST:\n  *X*TS1;\n  *1*RPT 632;\n  *0*RPT 422;\n"
             "  *1*RPT 422;\n  *0*RPT 422;\n"
-            f"{vectors}\n  *0*RPT 502;\n{label}_SP:\n  *X*;\n"
+            f"{vectors}\n{tail}{label}_SP:\n  *X*;\n"
         )
     content = (
         'SET_DEC_FILE "pin.dec"\n\nHEADER\n\n'

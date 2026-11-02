@@ -317,6 +317,7 @@ _MODULE_TIME_PARAMETERS = {
     "JUDGE": frozenset(("FWAIT", "SWAIT")),
 }
 _MODULE_TEXT_PARAMETERS = {
+    "RUN_SEQUENCE": {"SESSION": frozenset(("NEW",)), "SEND":frozenset(("LEGACY_LAST_BIT",))},
     "ENTER": {
         "ROLE": frozenset(("TRIM", "VERIFY")),
         "SHMOO": frozenset(("STEP",)),

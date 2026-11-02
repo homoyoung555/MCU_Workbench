@@ -235,7 +235,7 @@
           node('p','请先在主页面载入回写副本，再启用剩余配置。原母本保留，已回写操作不再由JSON覆盖。','notice'));
       }else{
         wb.append(node('p',`拟修改 ${written.changes.length} 个单元格，移除 ${written.consumed.length} 个函数的JSON覆盖。`));
-        wb.append(code('准确回写清单',JSON.stringify(written.changes,null,2)),code('尚未回写',JSON.stringify(written.unresolved,null,2)));
+        wb.append(code('准确回写清单',JSON.stringify(written.changes,null,2)),code('保留的差异及回写边界',JSON.stringify(written.unresolved,null,2)));
       }
     }
     controls();

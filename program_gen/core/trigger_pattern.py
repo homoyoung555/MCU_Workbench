@@ -9,7 +9,7 @@ def trigger_pattern_name(action: LevelSequenceAction | SendCodeAction) -> str:
     pin = _pin(action.pin)
     prefix = pin + '_' if action.explicit_pin else ''
     if isinstance(action, SendCodeAction):
-        return prefix + 'Trigger_Send'
+        return prefix + ('Trigger_Send_Legacy' if action.legacy_tail else 'Trigger_Send')
     if not re.fullmatch(r'[HL]+', action.levels):
         raise ValueError('Trigger levels must contain only H/L')
     duration = action.segment_duration_ns

@@ -74,6 +74,7 @@ def module_manual():
             parameters.append(f'{key}：' + ' / '.join(sorted(values)) + '。')
         if name == 'EXPORT': parameters.append('RAW 保留原始结果；BCD16_MV 为毫伏BCD编码；ADC12_3V3 为3.3V参考的12位ADC编码。')
         if name == 'ENTER': parameters.append('ROLE选择TRIM/VERIFY；WAIT为进入配置后的等待。PRE_V=0V,PRE_RANGE=32MA,PRE_WAIT=2MS三项共同声明进入FBIST前的PPMU预处理；当前原生Chroma支持。SHMOO=STEP按FLOW step扫描。')
+        if name == 'RUN_SEQUENCE': parameters.append('SESSION=NEW明确本行独立上电/下电；SEND=LEGACY_LAST_BIT保留旧发送码末位502周期，不追加零尾。未指定时保持既有执行语义。')
         if name == 'TRIM': parameters.append('原生Chroma的SWAIT用于每次搜索DAC以及最终DAC写入后的等待。')
         if name in ('ENTER', 'TRIM'):
             parameters.append('PATTERN=完整名称：普通 TRIM 当前行的显式 Pattern；建议通过关联区“选择 Pattern 用途”填写。TRIM 的选择同时用于搜索、DAC调整和最终判定。')

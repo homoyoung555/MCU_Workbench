@@ -12,6 +12,8 @@
 
 **Excel/Recipe回写（第一轮）**：原生Chroma Vrefbuf可明确定位的限值、ENTER预处理/WAIT和TRIM SWAIT回写到母本副本。先展示单元格旧/新值，再确认另存；新母本编译一次并独立生成待消费函数，比较一致才移除对应JSON覆盖并重建剩余配置。原母本不覆盖，复杂函数/流程/资源等仍由剩余配置管理。GUI调试回导第5步使用，现已扩展普通电压Verify限值/Vcc、VERSION电压配置及复杂函数部分字段投影；其余单项与依赖保留JSON，范围见ADR 0006。
 
+**固定序列/ADDR_MAP反向回写**：固定Keil动作回写step和Recipe；SESSION=NEW保留独立上电、SEND=LEGACY_LAST_BIT保留旧发送尾部。ADDR_MAP页按实际写/读向量回写默认Word，动态映射保留；剩余快照的相关默认初始化按literal三方合并。循环/未知额外向量保持明示差异。见ADR 0007。
+
 ## 语言
 
 **Full Pin 转换**：

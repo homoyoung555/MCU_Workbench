@@ -23,6 +23,7 @@ from program_gen.core.firmware_test import (
     DutResetAction,
     FirmwareTestPlan,
     KeilPhase,
+    explicit_firmware_sessions,
 )
 from program_gen.core.run_sequence import (
     LevelSequenceAction,
@@ -73,7 +74,10 @@ def render_firmware_test(
         "",
     ))
 
-    if plan.typed_kind == "CODE_DOWNLOAD":
+    sessions=explicit_firmware_sessions(plan)
+    if sessions is not None:
+        for session in sessions:renderer.render_session(session)
+    elif plan.typed_kind == "CODE_DOWNLOAD":
         _require_phase_shape(plan, DownloadPhase)
         renderer.render_session(plan.phases)
     elif plan.typed_kind == "FIRMWARE_FUNCTION_TEST":
@@ -405,12 +409,13 @@ def generate_send_code_resource(action: SendCodeAction) -> ResourceRequest:
     sections = []
     for value in range(256):
         label = send_label(value)
-        encoded = "".join(f"      {bit};RPT 422;\n" for bit in format(value, "08b"))
+        encoded = "".join(f"      {bit};RPT {502 if action.legacy_tail and i==7 else 422};\n" for i,bit in enumerate(format(value, "08b")))
+        tail="" if action.legacy_tail else "      0;RPT 502;\n"
         sections.append(
             f"{label}_ST:X;\n      X;RPT 100;\n"
             "      1;RPT 632;\n      0;RPT 422;\n      1;RPT 422;\n"
             f"      0;RPT 422;// 0x{value:02X}\n{encoded}"
-            f"      0;RPT 502;\n{label}_SP:X;\n\n"
+            f"{tail}{label}_SP:X;\n\n"
         )
     content = (
         f"HEAD[PIN_NAME]:\n\n{action.pin};\n\nEND_HEAD;\n\n"

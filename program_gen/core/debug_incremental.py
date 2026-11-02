@@ -166,7 +166,7 @@ def from_data(data):
     actual=[{k:c.get(k) for k in ('kind','name','before','after','mode','parameterCandidates','resourceBytes')} for c in data['changes']]
     if expected!=actual:raise ValueError('增量操作与基线不一致')
     guards=data.get('writebackGuards',[])
-    if not isinstance(guards,list) or len(guards)>1000 or any(not isinstance(g,dict) or set(g)!= {'sheet','cell','value'} or g['sheet'] not in ('FLOW','VERSION') or not re.fullmatch(r'[A-Z]+[1-9]\d*',str(g['cell'])) or not isinstance(g['value'],str) for g in guards):raise ValueError('回写副本约束无效')
+    if not isinstance(guards,list) or len(guards)>1000 or any(not isinstance(g,dict) or set(g)!= {'sheet','cell','value'} or g['sheet'] not in ('FLOW','VERSION','ADDR_MAP') or not re.fullmatch(r'[A-Z]+[1-9]\d*',str(g['cell'])) or not isinstance(g['value'],str) for g in guards):raise ValueError('回写副本约束无效')
     if guards:rebuilt['writebackGuards']=guards
     return rebuilt
 
