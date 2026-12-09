@@ -52,6 +52,8 @@ def _compile_standard_trim(plans, context: TypedKindContext) -> TypedKindAssembl
     compilation = context.compilation
     compilation.require_success()
     target = context.target
+    from program_gen.core.user_relay import require_declared_relay
+    for spec in specs:require_declared_relay(spec.relay,context.platform_facts)
     cp_plan = compilation.for_cp(target.cp)
     profile = _profile_for(target.platform)
     lifecycle = LifecyclePlan.empty_for(profile)

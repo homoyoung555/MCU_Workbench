@@ -36,7 +36,7 @@
     $('preview-button').disabled = !state?.loaded || !targetId();
     $('deactivate').disabled = !state?.activeProfileId;
     $('writeback-prepare').disabled = !state?.activeProfileId || !state?.loaded;
-    $('writeback-apply').disabled = state?.lastWriteback?.status !== 'prepared' || !state.lastWriteback.changes?.length || !$('ack-writeback').checked;
+    $('writeback-apply').disabled = state?.lastWriteback?.status !== 'prepared' || !(state.lastWriteback.changes?.length || state.lastWriteback.patternLinks?.length) || !$('ack-writeback').checked;
     ['baseline', 'edited'].forEach(role => { $('upload-' + role).disabled = !$(role + '-file').files.length; });
     $('import-profile').disabled = !$('profile-file').files.length;
     document.querySelectorAll('[data-unavailable="true"]').forEach(el => { el.disabled = true; });
@@ -234,7 +234,15 @@
         wb.append(node('p','已另存：'+written.workbookPath),node('p','剩余配置：'+(written.remainingProfilePath || '无')),
           node('p','请先在主页面载入回写副本，再启用剩余配置。原母本保留，已回写操作不再由JSON覆盖。','notice'));
       }else{
-        wb.append(node('p',`拟修改 ${written.changes.length} 个单元格，移除 ${written.consumed.length} 个函数的JSON覆盖。`));
+        wb.append(node('p',`拟修改 ${written.changes.length} 个单元格，保存 ${(written.patternLinks || []).length} 条 Pattern 映射，移除 ${written.consumed.length} 个函数的JSON覆盖。`));
+        if(written.schemaColumns?.length)wb.append(code('补充已有编译器支持的列',JSON.stringify(written.schemaColumns,null,2)));
+        if(written.appendRows?.length)wb.append(code('新增FLOW行',JSON.stringify(written.appendRows,null,2)));
+        if(written.warnings?.length)wb.append(code('需要核对的测量条件（保留来源值）',JSON.stringify(written.warnings,null,2)));
+        if(written.patternLinks?.length)wb.append(code('随母本保存的 Pattern 映射',JSON.stringify(written.patternLinks,null,2)));
+        if(written.fixedMapUpdates?.length){
+          wb.append(code('ADDR_MAP固定段与共享范围',JSON.stringify(written.fixedMapUpdates,null,2)),
+            node('p','固定段、默认字（含反码）及相关编程/读回Pattern一起更新。保存时逐字核对波形，只允许对应默认字变化；其他CP需分别生成检查，范围不代表已验证。','notice'));
+        }
         wb.append(code('准确回写清单',JSON.stringify(written.changes,null,2)),code('保留的差异及回写边界',JSON.stringify(written.unresolved,null,2)));
       }
     }

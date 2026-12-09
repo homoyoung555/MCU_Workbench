@@ -54,7 +54,23 @@ def outer_signature(text):
     return normalized(outside_functions(text))
 
 
-def operations(base,edited):
+def _order_operations(ao,bo,order_version=2):
+    """Simulate each move; an unchanged old predecessor may itself be moved."""
+    working=[name for name in ao if name in bo]+sorted(set(bo)-set(ao))
+    ops=[]
+    for index,name in enumerate(bo):
+        before=ao[ao.index(name)-1] if name in ao and ao.index(name)>0 else None
+        after=bo[index-1] if index else None
+        observed=working[working.index(name)-1] if working.index(name)>0 else None
+        needed=(name not in ao or before!=after) if order_version==1 else observed!=after
+        if needed:
+            ops.append(InputOperation('flow-order',name,before,after))
+            working.remove(name)
+            working.insert(working.index(after)+1 if after is not None else 0,name)
+    return ops
+
+
+def operations(base,edited,order_version=2):
     if outer_signature(base.text)!=outer_signature(edited.text):
         raise ValueError('存在未识别的全局结构/流程钩子修改，不能自动回导')
     ops=[];a,b=functions(base.text),functions(edited.text)
@@ -72,10 +88,7 @@ def operations(base,edited):
         # Disabled rows are semantically different; normalized() strips comments.
         if (a.get(name) or '').split('// SBin')[0].strip()!=(b.get(name) or '').split('// SBin')[0].strip():
             ops.append(InputOperation('flow-row',name,a.get(name),b.get(name)))
-    for order,name in enumerate(bo):
-        before=ao[ao.index(name)-1] if name in ao and ao.index(name)>0 else None
-        after=bo[order-1] if order else None
-        if name not in ao or before!=after:ops.append(InputOperation('flow-order',name,before,after))
+    ops.extend(_order_operations(ao,bo,order_version))
     for path in sorted(base.files.keys()|edited.files.keys()):
         if path.endswith(('.json','.txt','.md','.pln')):continue
         before=base.files.get(path);after=edited.files.get(path)
@@ -90,17 +103,53 @@ def compile_incremental(analysis,name):
     from program_gen.core.debug_project import decode_files
     from program_gen.core.debug_roundtrip import _package,_change
     base=_package(decode_files(analysis['_baseFiles']));edited=_package(decode_files(analysis['_editedFiles']))
-    ops=operations(base,edited)
+    order_version=analysis.get('flowOrderVersion',2)
+    if type(order_version) is not int or order_version not in (1,2):raise ValueError('不支持的流程顺序版本')
+    ops=operations(base,edited,order_version)
     if not ops:raise ValueError('没有可回导的差异')
     changes=[]
     for op in ops:
         row=_change(op.kind,op.name,op.before,op.after,'modified' if op.before is not None else 'added')
         row.update(mode=op.mode,parameterCandidates=list(op.parameters),canParameter=bool(op.parameters));changes.append(row)
+        if op.kind=='function' and op.mode=='item-snapshot' and op.before and op.after:
+            from program_gen.core.local_source_edits import compile_edits,apply_edits
+            edits=compile_edits(op.before,op.after)
+            try:
+                if edits and normalized(apply_edits(op.before,op.after,op.before))==normalized(op.after):
+                    row.update(mode='local-edits',localEdits=edits)
+            except ValueError:pass
         if op.kind=='resource':row['resourceBytes']=op.resource_bytes
-    return {'schema':SCHEMA,'scope':'incremental','name':name,'target':analysis['target'],'targetId':analysis['targetId'],
+    if order_version==2 and flow_rows(_package(replay(base,changes)).text)[1]!=flow_rows(edited.text)[1]:
+        raise ValueError('流程增量重放顺序与来源不一致')
+    return {'schema':SCHEMA,'scope':'incremental','flowOrderVersion':order_version,'name':name,'target':analysis['target'],'targetId':analysis['targetId'],
             'baseFiles':analysis['_baseFiles'],'binding':analysis['_binding'],'changes':changes,
             'omitted':[],'unsupported':[],'resolutions':{},'validation':{'imported':True,'compiled':False,'hardware':False},
             'coverage':{'mode':'逐函数、参数/等待、全局符号、FLOW条目/顺序、PAT/DEC资源差异；不覆盖完整PLN'}}
+
+
+def compile_reference_selection(native_plan,current_files,reference_files,*,functions_selected=(),restore_order=False,name='Selected reference recovery'):
+    """Re-import reviewed source evidence into generator inputs, not output patches.
+
+    No product names or default values are inferred. Unselected functions,
+    hardware resources, bins and approved changes retain the current evidence.
+    Old profiles cannot recover intent already lost by a previous bad replay;
+    this explicit reference selection supplies that missing evidence.
+    """
+    from program_gen.core.debug_roundtrip import _package,_binding
+    current,reference=_package(current_files),_package(reference_files)
+    left,right=functions(current.text),functions(reference.text);selected=[]
+    for symbol in functions_selected:
+        if symbol not in left or symbol not in right:raise ValueError('来源函数不唯一或缺失：'+symbol)
+        selected.append(dict(kind='function',name=symbol,before=left[symbol].source,after=right[symbol].source))
+    if restore_order:
+        ao,bo=flow_rows(current.text)[1],flow_rows(reference.text)[1]
+        if set(ao)!=set(bo):raise ValueError('恢复顺序不能隐式增加或删除测试项')
+        selected.extend(asdict(op) for op in _order_operations(ao,bo))
+    desired=replay(current,selected)
+    native=_package({a.relative_path:a.content for a in native_plan.artifacts})
+    return compile_incremental({'target':asdict(native_plan.target),'targetId':native_plan.target.identity,
+        '_binding':_binding(native),'_baseFiles':{n:base64.b64encode(v).decode() for n,v in native.files.items()},
+        '_editedFiles':{n:base64.b64encode(v).decode() for n,v in desired.items()}},name)
 
 
 def replay(base,changes):
@@ -160,14 +209,25 @@ def from_data(data):
     if _binding(base)!=data['binding']:raise ValueError('增量基线指纹不匹配')
     # Recompute all operations; unknown or forged parameter maps cannot run.
     edited=_package(replay(base,data['changes']))
-    rebuilt=compile_incremental({'target':asdict(target),'targetId':target.identity,'_binding':_binding(base),'_baseFiles':data['baseFiles'],
+    rebuilt=compile_incremental({'target':asdict(target),'targetId':target.identity,'_binding':_binding(base),'_baseFiles':data['baseFiles'],'flowOrderVersion':data.get('flowOrderVersion',1),
                                   '_editedFiles':{n:base64.b64encode(v).decode() for n,v in edited.files.items()}},data['name'])
     expected=[{k:c.get(k) for k in ('kind','name','before','after','mode','parameterCandidates','resourceBytes')} for c in rebuilt['changes']]
-    actual=[{k:c.get(k) for k in ('kind','name','before','after','mode','parameterCandidates','resourceBytes')} for c in data['changes']]
+    # Legacy snapshots remain readable, but are upgraded to bounded edits when provable.
+    imported=[]
+    for c,e in zip(data['changes'],rebuilt['changes']):
+        c=dict(c)
+        if c.get('mode')=='item-snapshot' and e.get('mode')=='local-edits' and 'localEdits' not in c:c['mode']='local-edits'
+        if 'localEdits' in c and c['localEdits']!=e.get('localEdits'):raise ValueError('局部增量与源码证据不一致')
+        imported.append(c)
+    if len(data['changes'])!=len(rebuilt['changes']):raise ValueError('增量操作数量不一致')
+    actual=[{k:c.get(k) for k in ('kind','name','before','after','mode','parameterCandidates','resourceBytes')} for c in imported]
     if expected!=actual:raise ValueError('增量操作与基线不一致')
     guards=data.get('writebackGuards',[])
-    if not isinstance(guards,list) or len(guards)>1000 or any(not isinstance(g,dict) or set(g)!= {'sheet','cell','value'} or g['sheet'] not in ('FLOW','VERSION','ADDR_MAP') or not re.fullmatch(r'[A-Z]+[1-9]\d*',str(g['cell'])) or not isinstance(g['value'],str) for g in guards):raise ValueError('回写副本约束无效')
+    if not isinstance(guards,list) or len(guards)>1000 or any(not isinstance(g,dict) or set(g)!= {'sheet','cell','value'} or g['sheet'] not in ('FLOW','VERSION','ADDR_MAP','PIN DEC') or not re.fullmatch(r'[A-Z]+[1-9]\d*',str(g['cell'])) or not isinstance(g['value'],str) for g in guards):raise ValueError('回写副本约束无效')
     if guards:rebuilt['writebackGuards']=guards
+    if data.get('writebackPatternLinks'):
+        from program_gen.core.pattern_links import validate_pattern_links
+        rebuilt['writebackPatternLinks']=validate_pattern_links(data['writebackPatternLinks'])
     return rebuilt
 
 
@@ -194,6 +254,11 @@ def apply_incremental(plan,profile):
         canon=lambda s:((s or '').strip() if kind=='flow-row' else normalized(flow_owned_body(s or '')) if kind=='function' else normalized(s or ''))
         result=after
         if c['mode']=='parameter':result=_parameters(c,generated or '',profile,conflicts)
+        elif c['mode']=='local-edits':
+            from program_gen.core.local_source_edits import apply_edits
+            try:result=after if canon(generated)==canon(before) else apply_edits(before,after,generated or '')
+            except ValueError as error:
+                conflicts.append(_conflict(c['id'],name,str(error),before,after,generated,resolvable=False));continue
         elif canon(generated)!=canon(before) and canon(generated)!=canon(after):
             conflicts.append(_conflict(c['id'],name,'同一输入被母本和调试版本同时修改',before,after,generated,resolvable=False));continue
         if kind=='function':
@@ -201,9 +266,17 @@ def apply_incremental(plan,profile):
             elif result:
                 while any(abs(number-v)<1000 for v in used):number+=1000
                 result=re.sub(r'(\bTEST_NUM\s*=\s*)\d+',lambda m:m[1]+str(number),result,count=1);used.append(number)
-            f=functions(text).get(name);text=text[:f.start]+(result or '')+text[f.end:] if f else (result or '')+'\n'+text
+            f=functions(text).get(name)
+            if f:text=text[:f.start]+(result or '')+text[f.end:]
+            elif result:
+                position=min((v.start for v in functions(text).values()),default=flow_range(text)[0])
+                text=text[:position]+result+'\n'+text[position:]
         elif kind=='global':
-            d=declaration_ranges(text).get(name);text=text[:d[0]]+(result or '')+text[d[1]:] if d else (result or '')+'\n'+text
+            d=declaration_ranges(text).get(name)
+            if d:text=text[:d[0]]+(result or '')+text[d[1]:]
+            elif result:
+                position=min((v.start for v in functions(text).values()),default=flow_range(text)[0])
+                text=text[:position]+result+'\n'+text[position:]
         elif kind=='resource':
             if result is None:files.pop(name,None)
             else:files[name]=base64.b64decode(c['resourceBytes'],validate=True)
@@ -215,8 +288,8 @@ def apply_incremental(plan,profile):
         if name in original_order:
             # Ignore unrelated newly inserted items when checking predecessor.
             base_order=flow_rows(base.text)[1];filtered=[n for n in original_order if n in base_order]
-            predecessor=filtered[filtered.index(name)-1] if filtered.index(name)>0 else None
-            if predecessor!=old:
+            predecessor=filtered[filtered.index(name)-1] if name in filtered and filtered.index(name)>0 else None
+            if name in filtered and predecessor!=old:
                 conflicts.append(_conflict(c['id'],name,'同一测试项的顺序也被母本修改',old,new,predecessor,resolvable=False));continue
         text=move_row(text,name,new)
     if conflicts:raise RoundtripConflict(conflicts)
@@ -232,6 +305,7 @@ def apply_incremental(plan,profile):
         '_baseFiles':{n:base64.b64encode(v).decode() for n,v in current.files.items()},
         '_editedFiles':{n:base64.b64encode(v).decode() for n,v in files.items()}},profile['name'])
     if profile.get('writebackGuards'):effective['writebackGuards']=profile['writebackGuards']
+    if profile.get('writebackPatternLinks'):effective['writebackPatternLinks']=profile['writebackPatternLinks']
     for name,data in [('roundtrip-profile.json',effective),('roundtrip-applied.json',{'schema':SCHEMA,'scope':'incremental','changes':profile['changes'],'dynamicChecks':dynamic,'validation':{'compiled':False,'hardware':False}})]:
         files[name]=json.dumps(data,ensure_ascii=False,indent=2).encode()
     artifacts=[]

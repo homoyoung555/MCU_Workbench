@@ -69,10 +69,12 @@ class ChromaSyntax:
         return "  //POWER_DOWN_FAIL_SITE_X(MODE_B);"
 
     def relay_on(self, relay: str) -> str:
-        return f"  SET_CBIT({relay}, ON, 5mS);"
+        from program_gen.core.user_relay import relay_name
+        return f"  SET_CBIT({relay_name(relay)}, ON, 2mS);"
 
     def relay_off(self, relay: str) -> str:
-        return f"  SET_CBIT({relay}, OFF, 5mS);"
+        from program_gen.core.user_relay import relay_name
+        return f"  SET_CBIT({relay_name(relay)}, OFF, 2mS);"
 
     def frequency_force(self, pin: str) -> str:
         return f"  SET_TFTM_MODE({pin}, SCHMITT_ON);"

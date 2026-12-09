@@ -25,17 +25,28 @@ def test_native_enter_wait_is_emitted():
     assert lines.index('  WAIT(30mS);')>lines.index('  JUDGE_PAT(enter_a,__enter_a);')
 
 
-def test_writeback_maps_parameters_to_real_cells_without_row_guessing():
+@pytest.mark.parametrize('cp,item',[('CP1','Vrefbuf1P024'),('CP2','SenseAlpha'),('CP3','RailBeta')])
+def test_scalar_projection_uses_schema_ownership_not_item_name(cp,item):
     from gui.roundtrip_writeback import prepare_writeback
-    columns=['CP NO','item','type','sub','Recipe','meas pin','UNIT','low_range(%)','high_range(%)']
-    values=['CP1','Vrefbuf1p024','verify','/','ENTER\nJUDGE\nEXPORT','VREFP','V','1.019','1.029']
-    cells=[{'value':v,'cell':chr(65+i)+'2'} for i,v in enumerate(values)]
-    e=SimpleNamespace(sha256='ABC',by_name={'FLOW':{'columns':[{'label':v,'col':i+1} for i,v in enumerate(columns)],'rows':[[{'value':v} for v in columns],cells]}})
-    c={'id':'x','kind':'function','mode':'parameter','name':'Vrefbuf1P024_Verify','after':'Vrefbuf1P024_Verify(){}','parameterCandidates':[{'call':'JUDGE_V_PPMU','index':0,'argument':1,'before':'1.019V','after':'1.015V'}]}
-    p={'scope':'incremental','target':{'cp':'CP1'},'changes':[c]}
-    result=prepare_writeback(e,p)
-    assert result['changes']==[{'sheet':'FLOW','cell':'H2','old':'1.019','value':'1.015'}]
+    columns=['CP NO','item','type','Recipe','meas pin','UNIT','low_range(%)','high_range(%)']
+    values=[cp,item,'verify','ENTER-JUDGE-EXPORT','TP','V','1.019','1.029']
+    editor=SimpleNamespace(sha256='ABC',by_name={'FLOW':{'columns':[{'label':v} for v in columns],'rows':[[{'value':v} for v in columns],[{'value':v} for v in values]]}})
+    before=f'{item}_Verify(){{JUDGE_V_PPMU(TP,1.019V,1.029V,2mS,8,AVE,50uS,,);}}'
+    change={'id':'x','kind':'function','mode':'parameter','name':item+'_Verify','before':before,'after':before.replace('1.019V','1.015V'),'parameterCandidates':[]}
+    result=prepare_writeback(editor,{'scope':'incremental','target':{'cp':cp},'changes':[change]})
+    assert result['changes']==[{'sheet':'FLOW','cell':'G2','old':'1.019','value':'1.015'}]
     assert result['consumed']==['x']
+
+
+@pytest.mark.parametrize('item',['Vrefbuf1P024','SenseAlpha'])
+def test_candidate_hints_without_source_proof_are_never_written(item):
+    from gui.roundtrip_writeback import prepare_writeback
+    columns=['CP NO','item','type','Recipe','meas pin','UNIT','low_range(%)','high_range(%)']
+    values=['CP2',item,'verify','ENTER-JUDGE-EXPORT','TP','V','1.019','1.029']
+    editor=SimpleNamespace(sha256='ABC',by_name={'FLOW':{'columns':[{'label':v} for v in columns],'rows':[[{'value':v} for v in columns],[{'value':v} for v in values]]}})
+    change={'id':'x','kind':'function','mode':'parameter','name':item+'_Verify','after':item+'_Verify(){}','parameterCandidates':[{'call':'JUDGE_V_PPMU','index':0,'argument':1,'before':'1.019V','after':'1.015V'}]}
+    result=prepare_writeback(editor,{'scope':'incremental','target':{'cp':'CP2'},'changes':[change]})
+    assert not result['changes'] and not result['consumed']
 
 
 def test_residual_guards_reject_old_copy_but_allow_unrelated_cells():
@@ -107,4 +118,32 @@ def test_vposp_declaration_does_not_change_derived_verify_limits():
     p={'scope':'incremental','target':{'cp':'CP1'},'changes':[{'id':'x','kind':'global','mode':'custom','name':'VPOSP_TAR','before':'double VPOSP_TAR = 1.4;','after':'double VPOSP_TAR = 1.41;'}]}
     q=prepare_writeback(e,p)
     assert not q['changes'] and not q['consumed']
-    assert 'Verify' in q['unresolved'][0]['reason']
+    assert '全局' in q['unresolved'][0]['reason']
+
+
+@pytest.mark.parametrize('suffix',['Trim','Dac_Loop'])
+def test_trim_and_scan_project_shared_row_fields_without_consuming_relay_logic(suffix):
+    from gui.roundtrip_writeback import prepare_writeback
+    columns=['CP NO','item','type','Recipe','meas pin','UNIT','low_range(%)','high_range(%)','Vcc']
+    values=['CP2','Ldo33','trim','ENTER-TRIM','TP','V','3.2','3.4','VCC_TYP']
+    e=SimpleNamespace(sha256='ABC',by_name={'FLOW':{'columns':[{'label':v} for v in columns],'rows':[[{'value':v} for v in columns],[{'value':v} for v in values]]}})
+    before=f'Ldo33_{suffix}(){{POWER_ON(VCC_TYP);JUDGE_V_PPMU(TP,3.2V,3.4V,2mS);}}'
+    after=before.replace('VCC_TYP','VCC_MAX').replace('3.2V','3V').replace('POWER_ON','SET_CBIT(UR_LDO,ON,2mS);POWER_ON')
+    p={'scope':'incremental','target':{'cp':'CP2'},'changes':[{'id':'x','kind':'function','name':'Ldo33_'+suffix,'mode':'item-snapshot','before':before,'after':after}]}
+    other='Trim' if suffix=='Dac_Loop' else 'Dac_Loop'
+    p['changes'].append({'id':'y','kind':'function','name':'Ldo33_'+other,'mode':'item-snapshot','before':before.replace(suffix,other),'after':after.replace(suffix,other)})
+    q=prepare_writeback(e,p)
+    assert {(c['cell'],c['value']) for c in q['changes']}=={('G2','3'),('I2','VCC_MAX')}
+    assert not q['consumed']
+
+
+def test_single_scan_edit_does_not_change_the_unchanged_trim_via_shared_cell():
+    from gui.roundtrip_writeback import prepare_writeback
+    cols=['CP NO','item','type','Recipe','meas pin','UNIT','low_range(%)','high_range(%)','Vcc']
+    vals=['CP1','Ldo33','trim','ENTER-TRIM','TP','V','3.2','3.4','VCC_TYP']
+    e=SimpleNamespace(sha256='ABC',by_name={'FLOW':{'columns':[{'label':v} for v in cols],'rows':[[{'value':v} for v in cols],[{'value':v} for v in vals]]}})
+    before='Ldo33_Dac_Loop(){POWER_ON(VCC_TYP);JUDGE_V_PPMU(TP,3.2V,3.4V,2mS);}'
+    p={'scope':'incremental','target':{'cp':'CP1'},'changes':[{'id':'x','kind':'function','name':'Ldo33_Dac_Loop','before':before,'after':before.replace('3.2V','3V')}]}
+    q=prepare_writeback(e,p)
+    assert not q['changes'] and not q['consumed']
+    assert any('共用母本字段' in v['reason'] for v in q['unresolved'])

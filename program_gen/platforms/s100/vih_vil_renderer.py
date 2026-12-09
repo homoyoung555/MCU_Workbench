@@ -33,7 +33,7 @@ def render_vih_vil(plan, render_name, hardware_bin, facts):
 
 def _swd_lines(plan):
     lines = [f"\tCALL_MACRO POWER_ON({_power(plan.power_profile)});", "", *_run(plan.config_pattern)]
-    modes = ((False, False), (True, True), (True, False), (False, True))
+    modes = tuple((case[0]=='H',case[1]=='H') for case in plan.cases)
     for (odd_high, even_high), pattern in zip(modes, plan.capture_patterns):
         lines.extend((
             f"\tLOGIC_SET_DRV_LEVEL(VILVIH_ODD,{_drive(odd_high, plan.power_profile)},0.0V,0.0V,VR1);",

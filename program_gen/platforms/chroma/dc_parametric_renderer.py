@@ -34,8 +34,11 @@ def render_dc_parametric(plan, render_name, hardware_bin, platform_facts):
             lines.extend(_leakage_phase(phase, sibling))
     else:
         lines.extend(("  char temp_group[48],log_msg[48];", ""))
-        for phase in plan.phases:
+        for index, phase in enumerate(plan.phases):
             lines.extend(sub_comment(phase.sub, '  '))
+            # POWER_ON connects the first PAT; subsequent PATs follow PPMU disconnect.
+            if index:
+                lines.append("  RELAY_ON(IO_ALLPINS,PDCL,2mS);")
             lines.extend(_run_pattern(phase.config_pattern))
             lines.append("  RELAY_OFF(IO_ALLPINS,PDCL,2mS);")
             lines.extend(_group_phase(phase, plan, platform_facts))
@@ -46,6 +49,7 @@ def render_dc_parametric(plan, render_name, hardware_bin, platform_facts):
 
 
 def _leakage_phase(phase, sibling):
+    from program_gen.core.recipe_preparation import duration_text
     low = _limit(phase.measurement.low_limit, phase.measurement.unit)
     high = _limit(phase.measurement.high_limit, phase.measurement.unit)
     alias = _alias(phase.sub)
@@ -54,7 +58,7 @@ def _leakage_phase(phase, sibling):
         "  RELAY_ON(Leakage_EVEN_pins,PPMU_PDCL,2mS);",
         f"  FORCE_V_PPMU(Leakage_ODD_pins,{_force_v(phase.force.value)},,@2uA,,2mS);",
         f"  FORCE_V_PPMU(Leakage_EVEN_pins,{_force_v(sibling.force.value)},,@2uA,,2mS);",
-        "  WAIT(2mS);",
+        f"  WAIT({duration_text(phase.settling_wait) if phase.settling_wait is not None else '2mS'});",
         "  TEST_NUM++;", f'  TEST_NO(TEST_NUM); DATALOG_MSG="{alias}_odd";',
         f"  JUDGE_I_PPMU(Leakage_ODD_pins,{low},{high},2mS);",
         "  TEST_NUM++;", f'  TEST_NO(TEST_NUM); DATALOG_MSG="{alias}_even";',
@@ -67,6 +71,7 @@ def _leakage_phase(phase, sibling):
 
 
 def _group_phase(phase, plan, facts):
+    from program_gen.core.recipe_preparation import duration_text
     group = "MT_GROUP_PINS"
     lines = [
         f"  for(I=1;I<={len(facts.pin_groups.dc_groups)};I++)", "  {",
@@ -82,12 +87,14 @@ def _group_phase(phase, plan, facts):
     if isinstance(plan, VolVohPlan):
         lines.extend((
             f"    FORCE_I_PPMU({group},{phase.force.value},@32mA,,6V,-2V,3mS);",
+            *((f"    WAIT({duration_text(phase.settling_wait)});",) if phase.settling_wait is not None else ()),
             f"    JUDGE_V_PPMU({group},{low},{high},2mS);",
             f"    FORCE_V_PPMU({group},0V,,@2uA,,2mS);",
         ))
     elif isinstance(plan, RpdRpuPlan):
         lines.extend((
             f"    FORCE_V_PPMU({group},{_force_v(phase.force.value)},,@200uA,,2mS);",
+            *((f"    WAIT({duration_text(phase.settling_wait)});",) if phase.settling_wait is not None else ()),
             f"    JUDGE_I_PPMU({group},{low},{high},2mS);",
             f"    FORCE_V_PPMU({group},0V,,@200uA,,2mS);",
         ))

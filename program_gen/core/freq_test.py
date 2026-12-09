@@ -163,14 +163,24 @@ def _case(flow_row, product, entry, iomux, protocol="swd", default_pin=""):
     _group, sheet_row, record = entry
     source = _required(record.get("source"), flow_row, "FREQ.source").upper()
     match = _SOURCE_RE.fullmatch(source)
-    if not match:
+    symbolic = source in ('HCLK','PCLK1','PCLK2')
+    if not match and not symbolic:
         raise FreqTestCompileError("FREQ.SOURCE.INVALID", flow_row, source)
-    family = match.group("family").upper()
-    number = float(match.group("number").upper().replace("P", "."))
-    scale = match.group("scale").upper()
+    family = source if symbolic else match.group("family").upper()
+    number = None if symbolic else float(match.group("number").upper().replace("P", "."))
+    scale = '' if symbolic else match.group("scale").upper()
     multiplier = _factor(record.get("mul"), flow_row, "mul")
     divider = _factor(record.get("div"), flow_row, "div")
-    target_hz = number * _SCALE[scale] * multiplier / divider
+    if symbolic:
+        value=record.get('output_hz')
+        try:
+            if isinstance(value,bool):raise ValueError()
+            target_hz=float(value)
+            if not math.isfinite(target_hz) or target_hz<=0:raise ValueError()
+        except (ValueError,TypeError):
+            raise FreqTestCompileError('FREQ.OUTPUT_HZ.INVALID',flow_row,'symbolic bus source requires explicit positive FREQ.output_hz')
+    else:
+        target_hz = number * _SCALE[scale] * multiplier / divider
     target, unit = _engineering_frequency(target_hz)
     low = float(calc_limit(target, _required(record.get("down_limit"), flow_row, "down_limit"), _required(record.get("up_limit"), flow_row, "up_limit"), True))
     high = float(calc_limit(target, _required(record.get("down_limit"), flow_row, "down_limit"), _required(record.get("up_limit"), flow_row, "up_limit"), False))

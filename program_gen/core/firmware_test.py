@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import math
 from types import MappingProxyType
-from typing import Mapping
+from typing import Mapping, TYPE_CHECKING
+if TYPE_CHECKING:
+    from program_gen.core.current_cases import CurrentCaseLoop
 
 import pandas as pd
 
@@ -94,6 +96,7 @@ class FirmwareTestPlan:
     typed_kind: str
     phases: tuple[FirmwarePhase, ...]
     execution_steps: tuple[FirmwareExecutionStep, ...]
+    case_loop: CurrentCaseLoop | None = None
 
     @property
     def row_indices(self) -> tuple[int, ...]:
@@ -272,6 +275,11 @@ def compile_firmware_test_plans(
             compiled_phases,
             _execution_steps_for(typed_kind, compiled_phases),
         )
+        from program_gen.core.current_cases import compile_current_case_loop
+        try:
+            plan=replace(plan,case_loop=compile_current_case_loop(plan,flow))
+        except ValueError as exc:
+            raise FirmwareTestCompileError('FW.CASE.INVALID',compiled_phases[0].row,str(exc)) from exc
         plans[plan.phases[0].row] = plan
     return MappingProxyType(plans)
 

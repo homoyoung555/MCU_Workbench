@@ -54,7 +54,7 @@ def _leakage_phase(phase, sibling):
     return [
         f"\tLOGIC_PPMU_FV(Leakage_ODD_pins,{_force_v(phase.force.value)},E2,I1);",
         f"\tLOGIC_PPMU_FV(Leakage_EVEN_pins,{_force_v(sibling.force.value)},E2,I1);",
-        "\tWAIT(2MS);",
+        _settle(phase,'2MS'),
         f"\tLOGIC_PPMU_MI(Leakage_ODD_pins,DOWN_LIMIT={low},UP_LIMIT={high},LOG_ALIAS={alias}_odd_[PINGROUP],LOG_UNIT=NA);",
         f"\tLOGIC_PPMU_MI(Leakage_EVEN_pins,DOWN_LIMIT={low},UP_LIMIT={high},LOG_ALIAS={alias}_even_[PINGROUP],LOG_UNIT=NA);",
         "\tLOGIC_PPMU_FV(Leakage_ODD_pins,0V,E2,I1);",
@@ -73,19 +73,24 @@ def _group_phase(phase, plan, facts):
         if isinstance(plan, VolVohPlan):
             lines.extend((
                 f"\tLOGIC_PPMU_FI({group},{phase.force.value},E2,I7);",
-                "\tWAIT(1MS);",
+                _settle(phase,'1MS'),
                 f"\tLOGIC_PPMU_MV({group},DOWN_LIMIT={low},UP_LIMIT={high},LOG_ALIAS={alias},LOG_UNIT={unit});",
                 f"\tLOGIC_PPMU_FV({group},0V,E2,I2);",
             ))
         elif isinstance(plan, RpdRpuPlan):
             lines.extend((
                 f"\tLOGIC_PPMU_FV({group},{_force_v(phase.force.value)},E2,I5);",
-                "\tWAIT(5MS);",
+                _settle(phase,'5MS'),
                 f"\tLOGIC_PPMU_MI({group},DOWN_LIMIT={low},UP_LIMIT={high},LOG_ALIAS={alias},LOG_UNIT={unit});",
                 f"\tLOGIC_PPMU_FV({group},0V,E2,I5);",
             ))
         lines.extend((f"\tLOGIC_DISCONNECT_PPMU_PIN({group});", ""))
     return lines
+
+
+def _settle(phase, default):
+    wait=phase.settling_wait
+    return '\tWAIT('+(str(wait.amount)+wait.unit if wait is not None else default)+');'
 
 
 def _run_pattern(pattern):

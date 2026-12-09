@@ -1,7 +1,8 @@
 """Bounded reverse projection of Chroma ADDR_MAP page words.
 
-Comments locate words, but never supply their values. Only the 32 PD9 data
-symbols may differ; all other executable text must remain identical.
+Comments locate words, but never supply their values. The compiler ADDR_MAP format puts data in HEADER slot 1. Only its 32 data
+symbols may differ; all other executable text must remain identical. Pin names
+come from the generated baseline, never a product-specific allowlist.
 """
 from __future__ import annotations
 
@@ -21,8 +22,8 @@ def _parse(raw: bytes):
     if len(headers) != 1:
         raise ValueError("Expected one HEADER pin declaration")
     pins = [p.strip() for p in headers[0][1].split(",")]
-    if pins not in (["PD8", "PD9", "NRST"], ["PE5", "PE3", "NRST"]):
-        raise ValueError("Unsupported HEADER; expected canonical clock/data/NRST pins")
+    if len(pins) != 3 or len(set(pins)) != 3 or not all(re.fullmatch(r"[A-Za-z_]\w*", pin) for pin in pins):
+        raise ValueError("Expected three distinct HEADER pins in compiler clock/data/reset order")
     column = 1
     if len(re.findall(r"\bSPM_PATTERN\s*\([^()]+\)\s*\{", text)) != 1 or text.count("{") != 1 or text.count("}") != 1:
         raise ValueError("Expected one bounded SPM_PATTERN")
@@ -38,11 +39,9 @@ def _parse(raw: bytes):
         if not marker:
             raise ValueError("Malformed ADDR_MAP marker")
         page, word = marker[1], int(marker[2])
-        if page not in {"trim0", "trim1", "factory23", "option0", "option1", "ft"}:
-            raise ValueError("Unsupported ADDR_MAP page")
         key = (page, word)
-        if key in words or word > 63:
-            raise ValueError("Duplicate or out of range ADDR_MAP word")
+        if key in words:
+            raise ValueError("Duplicate ADDR_MAP word")
         if not (body_start < sum(len(c) + 1 for c in code[:start]) < body_end):
             raise ValueError("ADDR_MAP outside pattern body")
         bits, alphabet = [], None
@@ -80,7 +79,7 @@ def reverse_page_pattern(before: bytes, after: bytes) -> list[dict]:
     """Return changed words with integer before/after/XOR-mask and comment evidence.
 
     Raise ValueError for unsupported or ambiguous structure, including any
-    executable change outside the mapped PD9 data. Comment stale flags compare
+    executable change outside the mapped data column. Comment stale flags compare
     annotated hex against actual vectors independently in each input.
     """
     old, old_structure = _parse(before)

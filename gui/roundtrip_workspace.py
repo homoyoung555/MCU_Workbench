@@ -235,8 +235,9 @@ class RoundtripWorkspace:
         report={'workbookPath':str(path.resolve()),'remainingProfilePath':str(residual_path.resolve()) if residual_path else None,
                 'remainingProfileId':residual['id'] if residual else None,'consumedItems':result['consumedItems'],
                   'projectedItems':result['projectedItems'],'dependentInitializations':result.get('dependentInitializations',[]),
-                  'changes':stored['proposal']['changes'],'unresolved':stored['proposal']['unresolved'],
+                  'changes':stored['proposal']['changes'],'patternLinks':result.get('patternLinks',[]),'unresolved':stored['proposal']['unresolved'],
                 'originalUnmodified':True,'plainWorkbookGenerationCompared':True,
+                'deliveryChecks':result.get('deliveryChecks',{}),
                 'note':'请先载入回写副本，再启用剩余配置；已回写操作已移除。'}
         self._write(folder/'回写报告.json',report)
         self.last_writeback={'status':'saved','planId':stored['id'],**report}

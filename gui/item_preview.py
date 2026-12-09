@@ -28,7 +28,7 @@ def render_item_preview(workbook, compilation, row, platform, variant, scan_bind
     # Test bodies consume FBIST write regions only; complete resources stay in full generation.
     producer = GeneratedPatternProducer(generate_fbist_patterns(compilation.pattern_compilation),
                                         fallback=WorkspacePatternProducer(_WORKSPACE_ROOT / 'input' / platform))
-    bodies = build_native_definition_bodies(compilation, key, facts, producer, definition, scan_bindings=scan_bindings)
+    bodies = build_native_definition_bodies(compilation, key, facts, producer, definition, scan_bindings=scan_bindings, include_helpers=True)
     raw = b'\r\n'.join(body.fragment.content for body in bodies)
     if platform == 's100':
         from program_gen.core.s100_indent import format_s100

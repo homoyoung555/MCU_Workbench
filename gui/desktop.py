@@ -187,7 +187,7 @@ class DesktopApp:
         self.closed = threading.Event()
         self.error = None
         self.bridge = DesktopBridge(webview.create_window, None, lambda: self.service.session if self.service else None)
-        self.window = webview.create_window('MCU 工作台 V0.5',
+        self.window = webview.create_window('MCU 工作台 V0.6',
             html='<meta charset="utf-8"><p style="font:18px Microsoft YaHei;padding:40px">正在启动 MCU 程序工作台，请稍候…</p>',
             js_api=self.bridge, width=1440, height=900, min_size=(900, 650),
             confirm_close=not bool(self_test))

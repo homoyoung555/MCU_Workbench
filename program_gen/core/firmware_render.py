@@ -18,10 +18,12 @@ class FirmwareBodyRender:
     content: str
     resources: tuple[ResourceRequest, ...] = ()
     resource_requires: tuple[ResourceRequirement, ...] = ()
+    helpers: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "resources", tuple(self.resources))
         object.__setattr__(self, "resource_requires", tuple(self.resource_requires))
+        object.__setattr__(self, "helpers", tuple(self.helpers))
 
 
 __all__ = ["FirmwareBodyRender", "sub_comment"]

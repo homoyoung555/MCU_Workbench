@@ -67,8 +67,13 @@ def _compile(
         )
         if not isinstance(rendered, FirmwareBodyRender):
             raise TypeError("firmware renderer must return FirmwareBodyRender")
+        if any(name in {d.render_name for d in schedule.definitions} for name,_ in rendered.helpers):
+            raise ValueError('FW.HELPER.NAME_COLLISION')
         contribution = replace(
             contribution,
+            sections=(*contribution.sections,*(SectionFragment(
+                f"{context.target.program_name}{extension}","HELPERS",f"{contribution.identity}:helper:{name}",_encode(source),
+                contribution.schedule_entries[0].ordinal) for name,source in rendered.helpers)),
             resources=(*contribution.resources, *rendered.resources),
             resource_requires=(
                 *contribution.resource_requires,

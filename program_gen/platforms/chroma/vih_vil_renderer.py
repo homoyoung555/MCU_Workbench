@@ -26,7 +26,7 @@ def _render_swd(plan, name):
     requirements = tuple(_external(pattern) for pattern in plan.patterns)
     lines = [f"{name}()", "{", f"  POWER_ON({_power(plan.power_profile)});", ""]
     lines.extend(_judge(plan.config_pattern))
-    modes = (("LL", "F0", "F0"), ("HH", "F1", "F1"), ("HL", "F1", "F0"), ("LH", "F0", "F1"))
+    modes = tuple((case,'F1' if case[0]=='H' else 'F0','F1' if case[1]=='H' else 'F0') for case in plan.cases)
     for (case, odd, even), pattern in zip(modes, plan.capture_patterns):
         lines.extend((
             f"  PIN_MODE(VILVIH_ODD,{odd},EDGE,MASK,IO_ON,OFF);",

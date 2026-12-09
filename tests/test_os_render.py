@@ -61,7 +61,7 @@ def _golden_os_body() -> list[str]:
     lines = _read_gbk(CHROMA_GOLDEN)
     start = next(i for i, l in enumerate(lines) if l.strip() == "Os_Test()")
     end = next(i for i in range(start, len(lines)) if lines[i] == "}")
-    return [line.replace("RESULT_MLDPS_EX(", "RESULT_MLDPS(") for line in lines[start:end + 1]]
+    return lines[start:end + 1]
 
 
 def _golden_s100_os_body() -> list[str]:

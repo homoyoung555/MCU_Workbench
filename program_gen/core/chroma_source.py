@@ -84,13 +84,13 @@ def declaration_ranges(text):
     for char in mask:
         depths.append(depth)
         depth += (char == '{') - (char == '}')
-    pattern = re.compile(r'^[ \t]*(?:(?:const|static|unsigned|signed)\s+)*(?:int|double|float|char|bool|long|VOLTAGE|CURRENT)\b[^;{}\n]*;', re.M)
+    pattern = re.compile(r'^[ \t]*(?:(?:const|static|unsigned|signed)\s+)*(?:int|double|float|char|bool|long|VOLTAGE|CURRENT|TIME)\b[^;{}\n]*;', re.M)
     result = {}
     for match in pattern.finditer(mask):
         if depths[match.start()] != 0:
             continue
         original = text[match.start():match.end()]
-        names = re.findall(r'(?:\b(?:int|double|float|char|bool|long|VOLTAGE|CURRENT)\s+\**|,)\s*([A-Za-z_]\w*)', original.split('=', 1)[0])
+        names = re.findall(r'(?:\b(?:int|double|float|char|bool|long|VOLTAGE|CURRENT|TIME)\s+\**|,)\s*([A-Za-z_]\w*)', original.split('=', 1)[0])
         if names:
             result[','.join(names)] = (match.start(), match.end(), original)
     return result

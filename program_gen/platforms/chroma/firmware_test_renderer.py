@@ -559,6 +559,9 @@ def render_firmware_test(
         )
     _validate_plan_shape(plan)
     _ = hardware_bin  # Chroma reject bins are owned by the flow, not body syntax.
+    if plan.case_loop is not None:
+        from program_gen.platforms.chroma.current_case_renderer import render_current_cases
+        return render_current_cases(plan.case_loop,name,platform_facts)
     return _Renderer(plan, platform_facts).render(name)
 
 

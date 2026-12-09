@@ -147,11 +147,13 @@ def compile_vih_vil_plans(
             step = _text(records[0].get("step")).upper()
             if step not in ("", "/", "T"):
                 raise VihVilCompileError("VIHVIL.SWD.STEP_INVALID", first.row, "SWD step must be '/' (legacy T is migration-only)")
+            selected=_selected_cases(records[0].get('cases'),first.row)
             plan = SwdVihVilPlan(
                 first.row, (first.row,), first.cp, first.item, first.provenance,
                 powers[0], product_name,
                 config_pattern=f"{product_name}_SWD_VILVIH_Test",
-                capture_patterns=tuple(f"{product_name}_VILVIH_CAP_{case}" for case in ("LL", "HH", "HL", "LH")),
+                capture_patterns=tuple(f"{product_name}_VILVIH_CAP_{case}" for case in selected),
+                cases=selected,
             )
         elif first.mode == "keil":
             if len(group) != 2 or group[1].row != group[0].row + 1:
@@ -178,6 +180,14 @@ def compile_vih_vil_plans(
         plans[first.row] = plan
     return MappingProxyType(dict(sorted(plans.items())))
 
+
+def _selected_cases(value,row):
+    value=_text(value).upper()
+    if value in ('','/'):return ('LL','HH','HL','LH')
+    cases=tuple(v for v in re.split(r'[+,\s]+',value) if v)
+    if not cases or len(set(cases))!=len(cases) or any(v not in ('LL','HH','HL','LH') for v in cases):
+        raise VihVilCompileError('VIHVIL.CASES.INVALID',row,'FLOW.cases requires unique LL/HH/HL/LH cases separated by +')
+    return cases
 
 def _validate_common(operation, recipe_rows, record):
     recipe = tuple(call.name for call in getattr(recipe_rows.get(operation.row), "operations", ()))

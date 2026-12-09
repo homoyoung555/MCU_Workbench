@@ -29,8 +29,8 @@ def _assignments(source, symbols):
     return result
 
 
-def merge_default_initializations(before: str, generated: str, custom: str, allowed_symbols: set[str]) -> str:
-    """Merge changed numeric defaults while retaining unrelated custom literals.
+def merge_default_initializations(before: str, generated: str, custom: str, allowed_symbols: set[str], *, propagate_symbols=frozenset()) -> str:
+    """Preserve imported runtime values unless propagation is explicitly selected.
 
     The caller must prove that before/generated differ only in allowed default
     assignments. This function additionally proves each RHS token graph and
@@ -39,6 +39,7 @@ def merge_default_initializations(before: str, generated: str, custom: str, allo
     """
     if not allowed_symbols:
         return custom
+    if not set(propagate_symbols)<=allowed_symbols:raise ValueError('propagation symbol is outside proven scope')
     old, new, edited = (_assignments(s, allowed_symbols) for s in (before, generated, custom))
     if old.keys() != new.keys() or old.keys() != edited.keys():
         raise ValueError('initializer assignment occurrence mismatch')
@@ -82,7 +83,8 @@ def merge_default_initializations(before: str, generated: str, custom: str, allo
                 continue
             if c != a:
                 raise ValueError(f'conflicting default literal: {symbol}')
-            replacements.append((tokens[2].start(), tokens[2].end(), values[1]))
+            if symbol in propagate_symbols:
+                replacements.append((tokens[2].start(), tokens[2].end(), values[1]))
     for start, end, value in sorted(replacements, reverse=True):
         custom = custom[:start] + value + custom[end:]
     return custom

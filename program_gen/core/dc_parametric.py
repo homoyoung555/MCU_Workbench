@@ -42,6 +42,7 @@ class DcPhase:
     force: DcForce
     measurement: DcMeasurement
     config_pattern: str
+    settling_wait: object | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +173,7 @@ def compile_dc_parametric_plans(
                 force,
                 measurement,
                 f"{product_names[first.cp.upper()]}_SWD_{stem}",
+                next((call.time_parameter('SWAIT') for call in getattr(recipe_rows.get(operation.row),'operations',()) if call.name=='DC_TEST'),None),
             ))
         plans[first.row] = plan_type(
             first.row,

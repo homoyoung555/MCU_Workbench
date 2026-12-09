@@ -42,6 +42,7 @@ class PinMapFacts:
     pins: tuple[PinBinding, ...]
     pin_groups: PinGroupFacts
     kp_channel: str | None
+    kp_site_groups: tuple = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,7 @@ class PlatformProgramFacts:
     vnegp_target: str | None
     program_version_token: str
     measurement_power_helpers: tuple = ()
+    kp_site_groups: tuple = ()
 
 
 def compile_platform_program_facts(workbook, target) -> PlatformProgramFacts:
@@ -118,6 +120,7 @@ def compile_platform_program_facts(workbook, target) -> PlatformProgramFacts:
         erase_time_ms=float(version_row["erase time(ms)"]),
         program_time_ms=float(version_row["program time(ms)"]),
         kp_channel=pin_facts.kp_channel,
+        kp_site_groups=pin_facts.kp_site_groups,
         page_bytes=int(float(version_row["page word"])) * 4,
         vte_voltage=_optional_text(version_row["VTE target"]),
         vtp_voltage=_optional_text(version_row["VTP target"]),
@@ -154,6 +157,8 @@ def compile_pin_map_facts(workbook, target) -> PinMapFacts:
     kp_channel = _compile_kp_channel(
         workbook, platform, target.cp, site_count, pin_frame
     )
+    from program_gen.core.kp_groups import compile_kp_groups
+    kp_groups=compile_kp_groups(pin_frame,site_count) if platform=='chroma' else ()
     pins = _compile_pin_bindings(platform, pin_frame, nrst_physical, site_count)
     pin_groups = compile_pin_group_facts(
         platform,
@@ -168,6 +173,7 @@ def compile_pin_map_facts(workbook, target) -> PinMapFacts:
         pins=pins,
         pin_groups=pin_groups,
         kp_channel=kp_channel,
+        kp_site_groups=kp_groups,
     )
 
 
@@ -272,14 +278,12 @@ def _required_version_pin(version_row, column: str) -> str:
 
 
 def _has_kp_relay(platform: str, cp: str, site_count: int, pin_frame) -> bool:
-    if platform != "chroma" or cp not in ("CP1", "CP2"):
+    if platform != "chroma":
         return False
-    if site_count == 1:
+    if site_count == 1 and cp in ('CP1','CP2'):
         return True
-    if cp != "CP1":
-        return False
     return any(
-        "F0" in _text(trace).upper() or "F1" in _text(trace).upper()
+        re.fullmatch(r'\d+F[01]',_text(trace),re.I)
         for trace in pin_frame["Trace"]
     )
 

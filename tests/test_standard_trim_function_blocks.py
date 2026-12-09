@@ -150,9 +150,13 @@ class StandardTrimFunctionBlockTests(unittest.TestCase):
         source = (ROOT / "program_gen" / "standard_trim" / "function_blocks.py").read_text(encoding="utf-8")
         self.assertNotIn('"50mS"', source)
 
-    def test_real_relay_is_explicitly_blocked_until_semantics_exist(self):
+    def test_chroma_relay_is_balanced_and_other_platform_is_explicitly_blocked(self):
+        for fragment in self._blocks("chroma", replace(self.spec, relay="RELAY_X")):
+            text=fragment.content.decode('utf-8')
+            self.assertEqual(text.count('SET_CBIT(RELAY_X, ON, 2mS);'),1)
+            self.assertEqual(text.count('SET_CBIT(RELAY_X, OFF, 2mS);'),1)
         with self.assertRaisesRegex(StandardTrimSliceError, "ST.RELAY.UNSUPPORTED"):
-            self._blocks("chroma", replace(self.spec, relay="RELAY_X"))
+            self._blocks("s100", replace(self.spec, relay="RELAY_X"))
         for fragment in (*self._blocks("chroma"), *self._blocks("s100")):
             self.assertNotIn("SET_CBIT", str(fragment.content))
 

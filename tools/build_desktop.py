@@ -44,7 +44,9 @@ def main():
         for path in sorted((source / folder).rglob('*')):
             if path.is_file() and path.suffix in ('.py', '.html', '.css', '.js', '.json') and '__pycache__' not in path.parts:
                 files[path.relative_to(source).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
-    receipt = {'productVersion': 'V0.5', 'sourceCommit': commit, 'sourceDirty': dirty,
+    for path in sorted(source.glob('*.py')):
+        files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    receipt = {'productVersion': 'V0.6', 'sourceCommit': commit, 'sourceDirty': dirty,
                'builtAtUtc': datetime.now(timezone.utc).isoformat(),
                'exeSha256': hashlib.sha256((app / 'MCU_Workbench_App.exe').read_bytes()).hexdigest(),
                'sourceFiles': files, 'vendorCompiled': False, 'hardwareVerified': False}

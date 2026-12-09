@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>MCU 工作台 V0.5</title>
+  <title>MCU 工作台 V0.6</title>
   <link rel="stylesheet" href="/workbench.css">
   <script defer src="/workbench.js"></script>
 <style>
@@ -16,7 +16,7 @@ input::placeholder,textarea::placeholder{color:#61737d;opacity:1;}
 <body>
   <div id="wb-app" class="wb-shell">
     <header class="wb-header">
-      <div class="wb-brand"><span class="wb-brand-mark">M</span><span>MCU 工作台 V0.5</span></div>
+      <div class="wb-brand"><span class="wb-brand-mark">M</span><span>MCU 工作台 V0.6</span></div>
       <div class="wb-header-state">
         <span id="wb-program-name" class="wb-ellipsis">未打开程序</span>
         <span id="wb-program-badge" class="wb-badge wb-badge-muted">可独立使用</span>
@@ -32,7 +32,7 @@ input::placeholder,textarea::placeholder{color:#61737d;opacity:1;}
           <button class="wb-nav-item" data-page="scan"><span aria-hidden="true">⇄</span><span>SCAN 转换</span></button>
           <button class="wb-nav-item" data-page="swd"><span aria-hidden="true">⇢</span><span>SWD 生成</span></button>
           <button class="wb-nav-item" data-page="hex"><span aria-hidden="true">⌘</span><span>HEX 转 Pattern</span></button>
-          <button class="wb-nav-item" disabled data-page="compiler" title="V0.5 暂未开放"><span aria-hidden="true">✓</span><span>程序编译（暂未开放）</span></button>
+          <button class="wb-nav-item" disabled data-page="compiler" title="V0.6 暂未开放"><span aria-hidden="true">✓</span><span>程序编译（暂未开放）</span></button>
         </nav>
         <button class="wb-nav-item" id="wb-assistant"><span aria-hidden="true">✧</span><span>AI 助手 ↗</span></button>
         <div class="wb-sidebar-footer">内置工具<br>统一安装与更新</div>
@@ -56,7 +56,7 @@ input::placeholder,textarea::placeholder{color:#61737d;opacity:1;}
             </article>
             <article class="wb-tool-card"><div class="wb-tool-icon">⇢</div><div><h2>SWD 生成</h2><p>导入芯片资料和步骤，选择管脚，生成双平台 Pattern。</p></div><footer><button class="wb-button wb-primary" data-page="swd">进入 SWD 生成 →</button></footer></article>
             <article class="wb-tool-card"><div class="wb-tool-icon">⌘</div><div><h2>HEX 转 Pattern</h2><p>选择芯片型号，将 HEX 转换为 Flash 或 SRAM 下载 Pattern。</p></div><footer><button class="wb-button wb-primary" data-page="hex">进入 HEX 转换 →</button></footer></article>
-            <article class="wb-tool-card"><div class="wb-tool-icon">✓</div><div><h2>程序编译</h2><p>V0.5 暂未开放；本版本不附带编译工具链。</p></div><footer><button class="wb-button wb-primary" disabled data-page="compiler" title="V0.5 暂未开放">暂未开放</button></footer></article>
+            <article class="wb-tool-card"><div class="wb-tool-icon">✓</div><div><h2>程序编译</h2><p>V0.6 暂未开放；本版本不附带编译工具链。</p></div><footer><button class="wb-button wb-primary" disabled data-page="compiler" title="V0.6 暂未开放">暂未开放</button></footer></article>
           </div>
           <div class="wb-home-lower">
             <section class="wb-panel">

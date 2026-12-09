@@ -144,7 +144,7 @@ class WorkbookEditor:
                                          if sheet.title == 'FLOW' and sheet.title not in locked and not sheet.tables else [])
                 info['resourceRows'] = ([r for r in range(head+1,sheet.max_row+1)
                     if all(c['editable'] or c['reason'].startswith('合并单元格的从格') for c in rows[r-1])]
-                    if sheet.title in ('ADC','OPA','DAC','PVD') and sheet.title not in locked and not sheet.tables else [])
+                    if sheet.title in ('ADC','OPA','DAC','PVD','PIN DEC') and sheet.title not in locked and not sheet.tables else [])
                 self.sheets.append(info)
                 self.by_name[sheet.title] = info
         finally:
@@ -185,7 +185,7 @@ class WorkbookEditor:
                 raise ValueError('新增行清单格式不正确')
             flow = self.by_name.get(operation['sheet'], {})
             source = operation['sourceRow']
-            if (operation['sheet'] not in ('FLOW','ADC','OPA','DAC','PVD') or type(source) is not int or
+            if (operation['sheet'] not in ('FLOW','ADC','OPA','DAC','PVD','PIN DEC') or type(source) is not int or
                     source not in flow.get('appendableRows' if operation['sheet']=='FLOW' else 'resourceRows', []) or type(operation['copy']) is not bool):
                 raise ValueError('参考行不支持新增；请选择当前工作表允许的参考配置')
             if operation['sheet']=='ADC' and operation['copy']:

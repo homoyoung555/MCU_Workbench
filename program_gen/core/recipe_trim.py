@@ -71,7 +71,7 @@ def compile_trim_recipe_plans(
         if function.key.flow_type != "trim":
             for executable_row in function.rows:
                 if any(
-                    operation.time_parameter(name) is not None
+                    operation.name != 'DC_TEST' and operation.time_parameter(name) is not None
                     for operation in executable_row.operations
                     for name in ("FWAIT", "SWAIT")
                 ):

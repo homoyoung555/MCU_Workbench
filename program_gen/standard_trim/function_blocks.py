@@ -111,7 +111,7 @@ def render_standard_trim(
             f"trim spec belongs to {spec.cp!r}, not target {target.cp!r}",
         )
     contracts = compile_standard_trim_contracts(spec)
-    if contracts.relay.relay is not None:
+    if contracts.relay.relay is not None and platform != 'chroma':
         raise StandardTrimSliceError(
             "ST.RELAY.UNSUPPORTED",
             "STANDARD_TRIM relay semantics are not confirmed; non-empty relay "
@@ -253,8 +253,6 @@ def _chroma_block(
     lines.append("")
     lines.append("  }")
     lines.append("")
-    if relay is not None:
-        lines.append(syntax.relay_on(relay))
     lines.append(syntax.power_on(
         contracts.power.rail, measurement.family, measurement.pin
     ))
@@ -263,6 +261,8 @@ def _chroma_block(
             and measurement.resource == MeasurementResource.PPMU):
         lines.append(syntax.ppmu_relay_on(measurement.pin))
         lines.append("")
+    if relay is not None:
+        lines.append(syntax.relay_on(relay))
     from program_gen.core.recipe_preparation import chroma_preparation
     preparations=[op.preparation for op in spec.operations if op.kind=='ENTER' and op.preparation is not None]
     if len(preparations)>1:raise ValueError('每项只允许一个ENTER预处理')
@@ -283,6 +283,8 @@ def _chroma_block(
         lines.extend(syntax.ppmu_release(
             measurement.pin, measurement.family, judge.requires_zero_reset
         ))
+    if relay is not None:
+        lines.append(syntax.relay_off(relay))
     lines.append(syntax.power_off())
     lines.append(syntax.power_down_fail_comment())
     lines.append("")
@@ -453,7 +455,12 @@ def _chroma_trim(
     lines.append(
         syntax.helper_call(helpers.trim_data_helper, helpers.dac_final_symbol)
     )
-    _chroma_recipe_wait(lines,next(op.set_wait for op in spec.operations if op.kind=='TRIM'))
+    # Without adjustment, this final write belongs to the JUDGE operation.
+    final_wait_owner = 'TRIM' if any(op.kind == 'DAC_ADJ' for op in spec.operations) else 'JUDGE'
+    final_wait=next(op.set_wait for op in spec.operations if op.kind==final_wait_owner)
+    if final_wait is None:
+        final_wait=next(op.set_wait for op in spec.operations if op.kind=='TRIM')
+    _chroma_recipe_wait(lines,final_wait)
     lines.append("")
 
 

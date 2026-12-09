@@ -311,13 +311,14 @@ _MODULE_ARGUMENTS = {
     "TRIM": False,
 }
 _MODULE_TIME_PARAMETERS = {
+    "DC_TEST": frozenset(("SWAIT",)),
     "ENTER": frozenset(("WAIT", "PRE_WAIT")),
     "TRIM": frozenset(("FWAIT", "SWAIT")),
     "DAC_ADJ": frozenset(("FWAIT", "SWAIT")),
     "JUDGE": frozenset(("FWAIT", "SWAIT")),
 }
 _MODULE_TEXT_PARAMETERS = {
-    "RUN_SEQUENCE": {"SESSION": frozenset(("NEW",)), "SEND":frozenset(("LEGACY_LAST_BIT",))},
+    "RUN_SEQUENCE": {"SESSION": frozenset(("NEW",)), "SEND":frozenset(("LEGACY_LAST_BIT",)), "CASES":frozenset(("LOOP",))},
     "ENTER": {
         "ROLE": frozenset(("TRIM", "VERIFY")),
         "SHMOO": frozenset(("STEP",)),

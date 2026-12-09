@@ -33,6 +33,10 @@ def compile_standard_verify_assembly(plans, context: TypedKindContext) -> TypedK
     contributions = []
     bodies = []
     for plan in plans:
+        from program_gen.core.user_relay import require_declared_relay,relay_name
+        require_declared_relay(plan.relay,context.platform_facts)
+        if relay_name(plan.relay) is not None and (platform!='chroma' or plan.shmoo is not None):
+            raise ValueError('SV.RELAY.UNSUPPORTED: 当前用户relay仅支持Chroma普通Verify')
         definition = next(
             item for item in schedule.definitions
             if item.cp.casefold() == plan.cp.casefold()
@@ -244,6 +248,8 @@ def _emit_step(step, platform: str):
 
 
 def _render_body(name, plan, emissions, platform: str, hardware_bin: str | None) -> str:
+    from program_gen.core.user_relay import relay_name
+    relay=relay_name(plan.relay)
     statements = [line for emission in emissions for line in emission.statements]
     measurement = next(
         step.module_plan.measurement for step in reversed(plan.steps)
@@ -253,6 +259,7 @@ def _render_body(name, plan, emissions, platform: str, hardware_bin: str | None)
         lines = [f"{name}()", "{", f"  TEST_NUM={plan.test_number};"]
         power = power_on_name(measurement.resource,measurement.kind.value,measurement.pin)
         lines.append(f"  {power}({plan.initial_power_profile});")
+        if relay is not None:lines.append(f"  SET_CBIT({relay}, ON, 2mS);")
         if measurement.kind is not JudgeMeasurementKind.FREQUENCY and measurement.resource == MeasurementResource.PPMU:
             lines.append(f"  RELAY_ON({measurement.pin},PPMU_PDCL,2mS);")
         from program_gen.core.recipe_preparation import chroma_preparation
@@ -266,6 +273,7 @@ def _render_body(name, plan, emissions, platform: str, hardware_bin: str | None)
             lines.append(f"  SET_TFTM_MODE({measurement.pin}, SCHMITT_OFF);")
         else:
             lines.extend(_chroma_cleanup(measurement))
+        if relay is not None:lines.append(f"  SET_CBIT({relay}, OFF, 2mS);")
         lines.extend(("  POWER_OFF();", "}"))
     else:
         lines = [

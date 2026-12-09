@@ -13,11 +13,15 @@ def test_updates_only_generated_changed_numeric_token():
     before='REG_FLASH_OP1[SOCKET]=(0<<12)+(0<<2);'
     generated='REG_FLASH_OP1[SOCKET]=(0<<12)+(1<<2);'
     custom='REG_FLASH_OP1[SOCKET] = (2 << 12) + (0 /* old */ << 2); other();'
-    assert merge(before,generated,custom,{'REG_FLASH_OP1'}) == custom.replace('0 /* old */','1 /* old */')
+    assert merge(before,generated,custom,{'REG_FLASH_OP1'},propagate_symbols={'REG_FLASH_OP1'}) == custom.replace('0 /* old */','1 /* old */')
 
 
 def test_scalar_default_refresh():
-    assert merge('VCSL_DAC_FINAL=0;','VCSL_DAC_FINAL=14;','VCSL_DAC_FINAL = 0;',{'VCSL_DAC_FINAL'}) == 'VCSL_DAC_FINAL = 14;'
+    assert merge('FIELD_DAC_FINAL=0;','FIELD_DAC_FINAL=14;','FIELD_DAC_FINAL = 0;',{'FIELD_DAC_FINAL'}) == 'FIELD_DAC_FINAL = 0;'
+
+
+def test_runtime_default_propagation_requires_explicit_symbol_selection():
+    assert merge('FIELD=0;','FIELD=14;','FIELD=0;',{'FIELD'},propagate_symbols={'FIELD'})=='FIELD=14;'
 
 
 def test_scalar_conflict():
@@ -37,7 +41,7 @@ def test_reject_shift_count_change():
 
 
 def test_numeric_spelling_equivalence_and_untouched_nonallowed():
-    assert merge('REG=0x00U;','REG=0x0EU;','REG=0; OTHER=7;',{'REG'}) == 'REG=0x0EU; OTHER=7;'
+    assert merge('REG=0x00U;','REG=0x0EU;','REG=0; OTHER=7;',{'REG'},propagate_symbols={'REG'}) == 'REG=0x0EU; OTHER=7;'
 
 
 def test_reject_parenthesized_shift_expression_change():

@@ -625,7 +625,8 @@ def _check_dependencies(source, files, profile, conflicts):
         # machine-compiled 2026-10-27 PLN (FORCE_V_PPMU_X parser instruction).
         # Recognition is not a vendor syntax/arity or hardware verification.
         'GetPinChannel', 'GetPGChannel', 'RESULT_MLDPS_EX', 'FORCE_V_PPMU_X',
-        'DEBUG_BREAK',
+        'DEBUG_BREAK', *('TS'+str(i) for i in range(1,33)), 'WINDOW', 'RO',
+        *('S'+str(i) for i in range(5)),
     }
     parsed = functions(source)
     known_calls |= set(parsed)
@@ -680,8 +681,8 @@ def _check_dependencies(source, files, profile, conflicts):
                 resource = next((raw for p, raw in files.items() if p.lower().endswith('.pat') and PurePosixPath(p).stem == pattern), None)
                 if resource is None or not re.search(r'^\s*' + re.escape(label) + r'\s*:', structural_mask(_text(resource), strings=False), re.M):
                     missing.append('label:' + pattern + ':' + label)
-        local = set(re.findall(r'\b(?:int|double|float|char|bool|VOLTAGE|CURRENT)\s+\**\s*([A-Za-z_]\w*)', body))
-        for declaration in re.findall(r'\b(?:int|double|float|char|bool|VOLTAGE|CURRENT)\s+([^;{}]+);', structural_mask(body)):
+        local = set(re.findall(r'\b(?:int|double|float|char|bool|VOLTAGE|CURRENT|TIME)\s+\**\s*([A-Za-z_]\w*)', body))
+        for declaration in re.findall(r'\b(?:int|double|float|char|bool|VOLTAGE|CURRENT|TIME)\s+([^;{}]+);', structural_mask(body)):
             local.update(re.findall(r'(?:^|,)\s*\**\s*([A-Za-z_]\w*)', declaration))
         local |= set(re.findall(r'\b[A-Za-z_]\w*\b', body.split('{', 1)[0]))
         arrays = set(re.findall(r'\b([A-Za-z_]\w*)\s*\[', structural_mask(body)))
@@ -699,7 +700,7 @@ def _check_dependencies(source, files, profile, conflicts):
                     labels.add(label[1])
         language = {'int', 'double', 'float', 'char', 'bool', 'long', 'short', 'unsigned', 'signed', 'CURRENT',
                     'const', 'static', 'void', 'return', 'if', 'else', 'for', 'while', 'do', 'break',
-                    'continue', 'switch', 'case', 'default', 'sizeof', 'true', 'false', 'NULL', 'SOCKET'}
+                    'continue', 'switch', 'case', 'default', 'sizeof', 'true', 'false', 'NULL', 'SOCKET', 'TIME'}
         unknown = words - known_words - global_words - local - known_calls - helpers - members - pattern_words - labels - language
         # Auto labels belong to the selected Pattern, not a global variable.
         unknown = {n for n in unknown if not (n.startswith('__') and n[2:] in pattern_words)}

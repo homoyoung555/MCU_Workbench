@@ -310,7 +310,8 @@ def _tim(facts, timing_sets, timing_fragments=()) -> str:
         _ac_set(6, "VIH_5MHZ", 200, None),
     ]
     consumed = set(timing_sets)
-    unknown = consumed - {"G1_1", "G1_2", "G1_4", "G1_5", "G3_1"}
+    if 'G1_3' in consumed:sets.insert(2,_ac_set(3,'TS_50K',20000,facts.clk_pin))
+    unknown = consumed - {"G1_1", "G1_2", "G1_3", "G1_4", "G1_5", "G3_1"}
     if unknown:
         raise ValueError(f"STN.S100.TIMING_SET_UNSUPPORTED: {sorted(unknown)!r}")
     scan_timing = _scan_timing(timing_fragments)

@@ -61,6 +61,8 @@ def render_firmware_test(
     platform_facts: PlatformProgramFacts,
 ) -> FirmwareBodyRender:
     """Render one immutable firmware plan without workbook or filesystem access."""
+    if plan.case_loop is not None:
+        raise S100FirmwareRenderError('FW.S100.CASES_UNSUPPORTED','CASES=LOOP currently requires the Chroma grouped measurement backend')
     hardware_bin = _hardware_bin(hardware_bin)
     _validate_entry(plan, render_name, platform_facts)
     renderer = _Renderer(platform_facts)

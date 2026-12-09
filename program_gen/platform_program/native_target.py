@@ -109,7 +109,7 @@ def build_native_target_plan(
     ))
 
 
-def build_native_definition_bodies(compilation, target, platform_facts, pattern_producer, definition, scan_bindings=None):
+def build_native_definition_bodies(compilation, target, platform_facts, pattern_producer, definition, scan_bindings=None, *, include_helpers=False):
     """Return canonical bodies for one definition, using the full-target registry."""
     pattern_producer = _scan_bound_producer(pattern_producer, scan_bindings)
     bind_target = getattr(pattern_producer, "for_target", None)
@@ -139,7 +139,16 @@ def build_native_definition_bodies(compilation, target, platform_facts, pattern_
     else:
         from program_gen.platform_program.s100 import S100SkeletonSyntax
         syntax = S100SkeletonSyntax(platform_facts, entries)
-    return syntax.normalize_bodies(bodies)
+    normalized=syntax.normalize_bodies(bodies)
+    if include_helpers:
+        from dataclasses import replace
+        helper_content=b'\r\n'.join(s.content for c in assembly.contributions
+            if any(d.identity==definition.identity for d in c.definitions)
+            for s in c.sections if s.section=='HELPERS')
+        if helper_content:
+            first=normalized[0]
+            normalized=(replace(first,fragment=replace(first.fragment,content=helper_content+b'\r\n'+first.fragment.content)),*normalized[1:])
+    return normalized
 
 
 def _measurement_target(catalogs, platform, cp, variant):

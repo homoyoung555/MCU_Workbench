@@ -111,7 +111,7 @@ def _render_power_rail_os_cp12(lines, context, has_kp) -> None:
                 f"    FORCE_I_MLDPS({rail},0uA,@25mA,@6V,2V,NORM,ON,2mS);\n"
             )
             lines.append(
-                f"    SOCKET_INC(FRZ_OFF)\n    {{\n      vmeas[SOCKET]=RESULT_MLDPS(SOCKET,{rail});\n    }}\n"
+                f"    SOCKET_INC(FRZ_OFF)\n    {{\n      vmeas[SOCKET]=RESULT_MLDPS_EX(SOCKET,{rail});\n    }}\n"
                 '    JUDGE_VARIABLE_MS(vmeas,-1.2V,-0.2V,"OS_TEST_VDD");\n'
             )
             lines.append(

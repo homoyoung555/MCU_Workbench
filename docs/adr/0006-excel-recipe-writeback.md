@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: superseded
 ---
 
-# Vrefbuf Excel / Recipe 回写闭环
+# Vrefbuf Excel / Recipe 回写闭环（历史）
+
+2026-11-16：名称专用回导实现已撤下，当前通用支持边界见 [调试回导指南](../debug-roundtrip-guide.md)。下文保留当时决策及验收背景，不代表现有自动回写能力。
 
 用户2026-10-29确认：JSON增量输入不等于Excel/Recipe回写，要求先实现Vrefbuf回写副本、移除对应覆盖，再从新母本正常生成。
 

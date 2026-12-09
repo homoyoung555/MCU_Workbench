@@ -81,3 +81,55 @@ def test_ft_page_uses_same_address_word_contract():
     before=pattern(0).replace(b'trim0',b'ft')
     after=pattern(4).replace(b'trim0',b'ft')
     assert reverse_page_pattern(before,after)[0]['after']==4
+
+
+@pytest.mark.parametrize('pins',['CLK_Z, DATA_Y, RESET_X','PB12, PA3, PD4'])
+def test_addrmap_protocol_uses_header_slots_not_product_pin_names(pins):
+    before=pattern(0).replace(b'PD8, PD9, NRST',pins.encode())
+    after=pattern(7).replace(b'PD8, PD9, NRST',pins.encode())
+    assert reverse_page_pattern(before,after)[0]['after']==7
+
+
+@pytest.mark.parametrize('pins',['CLK, CLK, RESET','CLK, DATA','CLK, DATA, RESET, OTHER','CLK+OTHER, DATA, RESET'])
+def test_addrmap_rejects_invalid_or_ambiguous_header_contract(pins):
+    before=pattern(0).replace(b'PD8, PD9, NRST',pins.encode())
+    after=pattern(7).replace(b'PD8, PD9, NRST',pins.encode())
+    with pytest.raises(ValueError):reverse_page_pattern(before,after)
+
+
+def test_page_identity_and_size_are_not_product_allowlists():
+    before=pattern(0,word=128).replace(b'trim0',b'calibration_bank_z')
+    after=pattern(9,word=128).replace(b'trim0',b'calibration_bank_z')
+    facts=reverse_page_pattern(before,after)
+    assert (facts[0]['page'],facts[0]['word'],facts[0]['after'])==('calibration_bank_z',128,9)
+
+
+@pytest.mark.parametrize('page_size,declared_size,marker_page',[(128,128,'calibration_z'),(16,16,'calibration_z'),(16,64,'calibration_z'),(16,16,'different_page')])
+def test_addrmap_writeback_uses_workbook_page_identity_size_and_column(page_size,declared_size,marker_page):
+    from types import SimpleNamespace
+    from program_gen.core.debug_roundtrip import analyze_packages,compile_profile,_package
+    from program_gen.render_plan import TargetKey
+    from tests.test_debug_roundtrip import package
+    from gui.roundtrip_projection import extend_projection
+    name='calibration_z'
+    before=dict(package().files)
+    before['V_OTHER.pln']=before.pop('V_TEST_CP1.pln')
+    after=dict(before)
+    for mode in ('prog','read'):
+        path=f'pat/fbist_page_{mode}_{name}.pat'
+        before[path]=pattern(0,mode,word=page_size-1).replace(b'trim0',marker_page.encode())
+        after[path]=pattern(7,mode,word=page_size-1).replace(b'trim0',marker_page.encode())
+    profile=compile_profile(analyze_packages(_package(before),_package(after),TargetKey('chroma','CP2','lab','V_OTHER')),[],{},'Generic',scope='incremental')
+    # Page identity deliberately is not in column A.
+    labels=['CP Data[31:0]','data type','Word No.']
+    editor=SimpleNamespace(by_name={
+        'FLOW':{'columns':[],'rows':[[]]},
+        'VERSION':{'columns':[{'label':'CP num'},{'label':'page word'}],'rows':[[],[{'value':'CP1'},{'value':64}],[{'value':'CP2'},{'value':declared_size}]]},
+        'ADDR_MAP':{'columns':[{'label':v} for v in labels],'rows':[[]]+[[{'value':"32'h0000_0000"},{'value':'reserved'},{'value':name}] for _ in range(page_size)]}})
+    result=extend_projection(editor,profile,{'changes':[],'projections':[],'consumed':[],'unresolved':[]})
+    if declared_size==page_size and marker_page==name:
+        assert {(v['cell'],v['value']) for v in result['changes']}=={('A'+str(page_size+1),"32'h0000_0007"),('B'+str(page_size+1),'fixed')}
+        assert len(result['consumed'])==2
+    else:
+        assert not result['changes'] and not result['consumed']
+        assert result['unresolved']
